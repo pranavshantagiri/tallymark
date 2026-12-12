@@ -2,6 +2,7 @@
 
 import math
 import random
+import time
 
 import pytest
 
@@ -136,3 +137,105 @@ def test_reports_with_cancelling_terms_can_be_saved(tmp_path):
             (a + a * b) - a * b,
         ):
             assert saved(tmp_path, value) <= {"ok", "none"}
+
+
+# -- sources ----------------------------------------------------------------------------
+
+
+def cite(tmp_path, text, value, unit, quote, u=None, name="d.txt"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    given = {} if u is None else {"u": u}
+    return tm.cited(value, unit, source="s", quote=quote, document=path, **given)
+
+
+FILING = """(In millions, except per share data)
+
+Net sales  $ 391,035
+Net income  93,736
+Earnings per share  6.13
+Diluted  $ 6.08
+"""
+FAR = "(in thousands)\n\n\n\n\n\n\nRevenue  1,234\n"
+
+REFUSED = [
+    (FILING, 6.13, "million USD", "Earnings per share  6.13"),
+    (FILING, 391035, "USD", "Net sales  $ 391,035"),
+    (FILING.replace(", except per share data", ""), 6.08, "USD", "Diluted  $ 6.08"),
+    (FAR, 1234, "USD", "Revenue  1,234"),
+    ("(in thousands)\n\nCash  $ 1,234 Note 5\n", 1234, "USD", "Cash  $ 1,234 Note 5"),
+    ("Results ($m)\n\nSales  120\n", 120, "USD", "Sales  120"),
+    ("Results, $ million\n\nSales  120\n", 120, "USD", "Sales  120"),
+    ("Results in 000s of USD\n\nSales  120\n", 120, "USD", "Sales  120"),
+    ("It costs between $5 and $10 million", 5, "USD", "costs between $5 and $10 million"),
+    ("It costs $5-10 million", 5, "USD", "It costs $5-10 million"),
+    ("There are 5.2bn people", 5.2, "", "There are 5.2bn people"),
+    ("It has 10k users", 10, "", "It has 10k users"),
+    ("Paid US$5 million", 5, "million EUR", "Paid US$5 million"),
+    ("Paid HK$5 million", 5, "million USD", "Paid HK$5 million"),
+    ("It holds 5 cubic metres", 5, "m", "It holds 5 cubic metres"),
+    ("It holds 5 cubic metres", 5, "", "It holds 5 cubic metres"),
+    ("It was 12 degrees Celsius", 12, "degF", "It was 12 degrees Celsius"),
+    ("readings " + "123 " * 200, 1e9, "", "readings " + "123 " * 99 + "123"),
+    ("The number is " + "9" * 400, 5, "", "The number is " + "9" * 400),
+]
+
+ACCEPTED = [
+    (FILING, 6.13, "USD", "Earnings per share  6.13"),
+    (FILING, 6.08, "USD", "Diluted  $ 6.08"),
+    (FILING, 391035, "million USD", "Net sales  $ 391,035"),
+    ("Results ($m)\n\nSales  120\n", 120, "million USD", "Sales  120"),
+    ("It costs between $5 and $10 million", 5, "million USD", "between $5 and $10 million"),
+    ("There are 5.2bn people", 5.2e9, "", "There are 5.2bn people"),
+    ("It has 1.2M users", 1.2e6, "", "It has 1.2M users"),
+    ("Paid US$5 million", 5, "million USD", "Paid US$5 million"),
+    ("It holds 5 cubic metres", 5, "m^3", "It holds 5 cubic metres"),
+    ("It weighs 5 pounds", 5, "lb", "It weighs 5 pounds"),
+    ("It costs 5 pounds", 5, "GBP", "It costs 5 pounds"),
+    ("We sold 40 units", 40, "", "We sold 40 units"),
+    ("She has 40 cats", 40, "", "She has 40 cats"),
+    ("It is 5 in total", 5, "", "It is 5 in total"),
+    ("The pipe is 5 in wide", 5, "inch", "The pipe is 5 in wide"),
+    ("It was 12 degrees Celsius", 12, "degC", "It was 12 degrees Celsius"),
+]
+
+
+@pytest.mark.parametrize(("text", "value", "unit", "quote"), REFUSED)
+def test_quotes_that_do_not_support_the_number(tmp_path, text, value, unit, quote):
+    with pytest.raises(tm.TallymarkError, match="does not support"):
+        cite(tmp_path, text, value, unit, quote)
+
+
+@pytest.mark.parametrize(("text", "value", "unit", "quote"), ACCEPTED)
+def test_quotes_that_do_support_the_number(tmp_path, text, value, unit, quote):
+    assert cite(tmp_path, text, value, unit, quote).evidence
+
+
+def test_a_guess_about_the_table_heading_is_noted(tmp_path):
+    notes = cite(tmp_path, FILING, 6.08, "USD", "Diluted  $ 6.08").evidence["notes"]
+    assert any("exception" in note for note in notes)
+
+
+@pytest.mark.parametrize(
+    ("text", "unit", "right", "wrong"),
+    [("mass 5.0 ± 4% kg", "kg", 0.2, 4), ("length 5.0 m ± 0.2 m", "m", 0.2, 0.1)],
+)
+def test_ways_to_write_an_uncertainty(tmp_path, text, unit, right, wrong):
+    assert cite(tmp_path, text, 5, unit, text, u=right).evidence["notes"] == []
+    with pytest.raises(tm.TallymarkError, match="uncertainty"):
+        cite(tmp_path, text, 5, unit, text, u=wrong)
+
+
+def test_cells_of_a_table_file_are_not_run_together(tmp_path):
+    table = "place,count,wind\nsouth,12345,north\nNorth,1234,x\neast,12,345\n"
+    assert cite(tmp_path, table, 12345, "", "south,12345,north", name="t.csv").evidence
+    assert cite(tmp_path, table, 1234, "", "North,1234", name="t.csv").evidence
+    with pytest.raises(tm.TallymarkError):
+        cite(tmp_path, table, 12345, "", "east,12,345", name="t.csv")
+
+
+def test_web_pages_with_tags_left_open(tmp_path):
+    page = "<html><head><title>x</title><body><ul>" + "<li>a" * 20_000 + "<p>It has 48 people"
+    start = time.perf_counter()
+    assert cite(tmp_path, page, 48, "", "It has 48 people", name="p.html").evidence
+    assert time.perf_counter() - start < 5

@@ -6,9 +6,13 @@ short can't turn "$1.2 million" into "$1.2".
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
+import math
 import re
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from html.parser import HTMLParser
@@ -34,27 +38,40 @@ _SCALES = {
     "billion": 1e9,
     "trillion": 1e12,
 }
-# Short forms mean a multiple only next to an amount of money: "£5m", but "5 m" is a length.
-_SHORT = {"k": 1e3, "m": 1e6, "mn": 1e6, "mm": 1e6, "b": 1e9, "bn": 1e9, "t": 1e12, "tn": 1e12}
+# These mean a multiple anywhere: "5.2bn people".
+_CLEAR = {"bn": 1e9, "mn": 1e6, "tn": 1e12}
+# These do only next to an amount of money: "£5m", but "5 m" is a length.
+_SHORT = {"k": 1e3, "m": 1e6, "mm": 1e6, "b": 1e9, "t": 1e12}
+# And these when written straight after a count of something: "1.2M users", "10k users".
+_ATTACHED = {"k": 1e3, "K": 1e3, "M": 1e6, "B": 1e9}
 _DOLLARS = ("USD", "CAD", "AUD", "SGD")
+_OTHER = ("another currency",)
 _MONEY = {
     "$": _DOLLARS,
+    "US$": ("USD",),
+    "A$": ("AUD",),
+    "AU$": ("AUD",),
+    "C$": ("CAD",),
+    "CA$": ("CAD",),
+    "S$": ("SGD",),
+    "SG$": ("SGD",),
     "€": ("EUR",),
     "£": ("GBP",),
     "₹": ("INR",),
     "¥": ("JPY", "CNY"),
     "dollar": _DOLLARS,
     "euro": ("EUR",),
-    "pound": ("GBP",),
     "rupee": ("INR",),
     "yen": ("JPY",),
     "yuan": ("CNY",),
 } | {code: (code,) for code in units.CURRENCIES}
 # Ordinary words that are also units: "5 in total", "2 a day", "at 3 am".
-_WORDS = {"a", "in", "at", "as", "are", "am", "h", "an", "by", "to", "pt", "point", "points"}
+_WORDS = re.compile(r"(?:a|am|an|are|as|at|by|has|he|in|me|to|us|h|pt|points?|hands?|turns?)", re.I)
+_LONG_PREFIX = re.compile(r"kilo|mega|giga|tera|centi|milli|micro|nano|deci|hecto")
 
 _NUMBER = re.compile(
-    r"(?<![\w.,^])(?P<open>\()?(?P<sign>-(?=[$€£₹¥.\d]))?(?:(?P<money>[$€£₹¥]) ?)?(?P<sign2>-)?"
+    r"(?<![\w.,^$€£₹¥])(?P<open>\()?(?P<sign>-(?=[A-Z$€£₹¥.\d]))?"
+    r"(?:(?P<money>[A-Z]{0,2}\$|[€£₹¥]) ?)?(?P<sign2>-)?"
     r"(?P<digits>[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
     r"(?P<exp>[eE][+-]?\d+| ?[×xX*] ?10 ?(?:\^|\*\*) ?[+-]?\d+)?"
     r"(?![\d^]|[.,]\d)"
@@ -63,20 +80,25 @@ _CODE_BEFORE = re.compile(r"\b([A-Z]{3}) ?$")
 _MINUS_BEFORE = re.compile(r"\b(?:minus|negative) $", re.I)
 _PERCENT = re.compile(r" ?%| ?per ?cent\b| ?percent\b", re.I)
 _WORD = re.compile(r"[ -]?([A-Za-z]+|[€£₹¥])")
-_SPREAD = re.compile(r" ?(?:±|\+/-|\+-) ?(\d+(?:\.\d+)?)")
+_SPREAD = re.compile(r" ?(?:±|\+/-|\+-) ?(\d+(?:\.\d+)?)( ?%)?")
+_RANGE = re.compile(r" ?(?:-|to|and|or) ?(?:[A-Z]{0,2}\$|[€£₹¥])? ?[\d.,]+[ -]?(%|[A-Za-z]+)")
+_POWER_WORD = re.compile(r"[ -]?(square|cubic|sq\.?|cu\.?) ?([A-Za-z]+)", re.I)
+_DEGREES = re.compile(r"[ -]?(?:degrees?|deg\.?) ?(celsius|fahrenheit|c|f)\b", re.I)
 _UNIT = re.compile(r"[ -]?([A-Za-zµμΩ°][A-Za-zµμΩ°²³/·*^0-9-]*)(?: (?:per|/) ?([A-Za-z]+))?")
-_HEADING_MONEY = re.compile(
-    r"[$€£₹¥]|\b(?:dollar|euro|pound|rupee|yen|yuan)s?\b|\b(?:"
-    + "|".join(units.CURRENCIES)
-    + r")\b",
-    re.I,
-)
+_SCALE_NAME = r"(thousand|lakh|million|crore|billion|trillion)s?"
 _IN_SCALE = re.compile(
-    r"\b(?:in|usd|us\$|\$|€|£|₹) ?(thousand|lakh|million|crore|billion|trillion)s?\b"
-    r"|\((?:[^()]{0,20} )?(thousand|lakh|million|crore|billion)s(?: [^()]{0,40})?\)"
-    r"|(?:\$|€|£|₹|usd) ?'?(000)s?\b",
+    rf"(?<!\w)(?:in|usd|(?:us)?\$|€|£|₹)"
+    rf"(?: (?:us )?(?:dollars?|euros?|pounds?|rupees?) in)? ?{_SCALE_NAME}\b"
+    rf"|\((?:[^()]{{0,20}} )?{_SCALE_NAME}(?: [^()]{{0,40}})?\)"
+    r"|(?<!\w)(?:in |(?:us)?\$ ?|€ ?|£ ?|₹ ?|usd ?)(?:in )?'?(000)s?\b"
+    r"|(?<!\w)(?:us)?[$€£₹] ?(k|mn|mm|m|bn|b)\b(?= ?[).:;]|$)",
     re.I,
 )
+_HEADING_MONEY = re.compile(
+    r"[$€£₹¥]|\b(?:dollar|euro|rupee|yen|yuan)s?\b|\b(?:" + "|".join(units.CURRENCIES) + r")\b",
+    re.I,
+)
+_PER_SOMETHING = re.compile(r"\bper\b|\bEPS\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -84,6 +106,7 @@ class Document:
     name: str
     sha256: str
     text: str
+    table: str = ""  # the separator, if this is a table file
 
 
 @dataclass(frozen=True)
@@ -125,7 +148,27 @@ def read_document(path: str | Path) -> Document:
         raise SourceError(f"{path.name} is not UTF-8 text") from None
     if path.suffix.lower() in (".html", ".htm"):
         text = _visible_text(text)
-    return Document(path.name, hashlib.sha256(raw).hexdigest(), text)
+    table = ""
+    if path.suffix.lower() in (".csv", ".tsv"):
+        first = text.split("\n", 1)[0]
+        table = (
+            "\t"
+            if path.suffix.lower() == ".tsv"
+            else ";"
+            if first.count(";") > first.count(",")
+            else ","
+        )
+        text = _cells(text, table)
+    return Document(path.name, hashlib.sha256(raw).hexdigest(), text, table)
+
+
+def _cells(text: str, separator: str) -> str:
+    """A table file with gaps between its cells, so that commas only appear inside numbers."""
+    try:
+        rows = list(csv.reader(io.StringIO(text), delimiter=separator))
+    except csv.Error:
+        raise SourceError("the table file can't be read") from None
+    return "\n".join("  ".join(cell.strip() for cell in row) for row in rows)
 
 
 def match(
@@ -136,7 +179,7 @@ def match(
     Raises ``SourceError`` if the quote is absent, or the document gives another number, unit,
     multiple or uncertainty there. Whatever merely could not be confirmed becomes a note.
     """
-    wanted = _Squashed(quote).text
+    wanted = _Squashed(_cells(quote, document.table) if document.table else quote).text
     if len(wanted) > MAX_QUOTE:
         raise SourceError(f"the quote is longer than {MAX_QUOTE} characters. Quote less")
     if sum(c.isalpha() for c in wanted) < 3:
@@ -174,6 +217,12 @@ class FoundNumber:
     end: int
     decimals: int
     spread: float | None = None
+    maybe_pounds: bool = False  # "5 pounds" is money or weight
+    attached: float | None = None  # what "k" or "M" would make it, as in "10k users"
+    from_range: bool = False  # multiple taken from the end of a range: "$5 to $10 million"
+    per_something: bool = False  # on a line such as "Net income per share"
+    exceptions: bool = False  # under "in millions, except per share data"
+    far_scale: str | None = None  # a multiple announced further up, which may not apply
     table_scale: str | None = None  # the word in "figures in thousands", if it applies here
     table_currencies: tuple[str, ...] = ()
     piece: bool = False  # possibly part of a longer number such as "1 234 567"
@@ -191,22 +240,34 @@ class FoundNumber:
         def refuse(reason: str) -> None:
             reasons.append(reason)
 
+        if not math.isfinite(self.value):
+            return None
+        if self.per_something and scale and self.scale is None:
+            refuse("that line gives a figure per share or per something, not in multiples")
+            return None
+        counted = self.scale
+        if counted is None and unit.dimensionless and self.attached:
+            counted = self.attached
         if self.percent:
             claimed = value * (units.plain_factor(unit) or 1.0) if unit.dimensionless else None
             if claimed is None or not self._same(claimed, self.value / 100):
                 if self._same(value, self.value):
                     refuse("the document gives a percentage")
                 return None
-        elif self.scale is not None:
-            if not self._same(value * factor, self.value * self.scale):
+        elif counted is not None:
+            if not self._same(value * factor, self.value * counted):
                 if self._same(value, self.value):
                     refuse("the document gives the number in different multiples")
                 return None
+            if self.from_range:
+                notes.append("the multiple was taken from the other end of a range")
         else:
             raw, full = self._same(value, self.value), self._same(value * factor, self.value)
             if self.table_scale and (money or self.currencies):
                 size = _SCALES[self.table_scale]
-                if not self._same(value * factor, self.value * size):
+                if raw and not scale and self.exceptions and self.decimals > 0:
+                    notes.append("the table makes an exception for some figures, maybe this one")
+                elif not self._same(value * factor, self.value * size):
                     if raw or full:
                         refuse(f"figures there are in {self.table_scale}s")
                     return None
@@ -214,25 +275,31 @@ class FoundNumber:
                 notes.append(f"the document does not say the number is in {scale}s")
             elif not full:
                 return None
-            elif self.table_scale:
+            if self.table_scale and not money:
                 notes.append(f"some figures there are in {self.table_scale}s")
+            elif self.far_scale and (money or self.currencies):
+                notes.append(f"figures earlier in the document are in {self.far_scale}s")
 
-        if money and self.currencies and money not in self.currencies:
-            refuse(f"the document gives {' or '.join(self.currencies)}, not {money}")
+        currencies = self.currencies
+        if money == "GBP" and self.maybe_pounds:
+            currencies = ("GBP",)
+        if money and currencies and money not in currencies:
+            refuse(f"the document gives {' or '.join(currencies)}, not {money}")
             return None
         if self.currencies and not money:
             refuse("the document gives an amount of money")
             return None
-        if money and not self.currencies and self.table_currencies:
+        if money and not currencies and self.table_currencies:
             if money not in self.table_currencies:
                 refuse(f"figures there are in {' or '.join(self.table_currencies)}, not {money}")
                 return None
-        elif money and not self.currencies and self.scale is None and not self.percent:
+        elif money and not currencies and not self.percent:
             notes.append(f"the document does not say there that this is in {money}")
 
         if unit == units.parse("percent") and not self.percent:
             notes.append("the document does not say the number is a percentage")
-        elif not self.percent and not money:
+        elif not self.percent and not money and (self.scale is not None or counted is None):
+            # Otherwise the letter after the number was its multiple, not a unit.
             rest = unit / units.ureg.Unit(scale) if scale else unit
             if not self._unit_fits(rest, notes, reasons):
                 return None
@@ -252,7 +319,7 @@ class FoundNumber:
         if stated is not None and stated == unit:
             return True
         word = _UNIT.match(self.following)
-        doubtful = word is not None and word[1].lower() in _WORDS
+        doubtful = word is not None and _WORDS.fullmatch(word[1]) is not None
         if stated is not None and not doubtful and stated != units.PLAIN:
             if unit == units.PLAIN:
                 reasons.append(f"the document gives a unit there, {units.text(stated)}")
@@ -264,6 +331,8 @@ class FoundNumber:
         return True
 
     def _same(self, a: float, b: float) -> bool:
+        if not (math.isfinite(a) and math.isfinite(b)):
+            return False
         if self.bracketed:
             a, b = abs(a), abs(b)
         return abs(a - b) <= 1e-9 * max(abs(a), abs(b))
@@ -274,32 +343,39 @@ def find_numbers(text: str) -> Iterator[FoundNumber]:
         exponent = int(re.split(r"[eE^]|\*\*", m["exp"])[-1]) if m["exp"] else 0
         if abs(exponent) > 300:
             continue
+        if len(m["digits"]) > 40:
+            continue
         value = float(m["digits"].replace(",", "") + f"e{exponent}")
         before, after = text[max(0, m.start() - 12) : m.start()], text[m.end() : m.end() + 80]
         if m["sign"] or m["sign2"] or _MINUS_BEFORE.search(before):
             value = -value
 
-        currencies = _MONEY.get(m["money"] or "", ())
+        currencies = _MONEY.get(m["money"] or "", _OTHER) if m["money"] else ()
         code = _CODE_BEFORE.search(before)
         if code and code[1] in _MONEY:
             currencies = _MONEY[code[1]]
-        spread = _SPREAD.match(after)
-        if spread:
-            after = after[spread.end() :]
+        spread, after = _stated_spread(value, after)
         percent = _PERCENT.match(after) is not None
+        scale, from_range, attached = None, False, None
         word = _WORD.match(after)
-        scale = None
         if word and not percent:
-            name = word[1].lower()
-            scale = _SCALES.get(name) or _SCALES.get(name.removesuffix("s"))
-            if scale is None and currencies:
-                scale = _SHORT.get(name)
+            scale = _multiple(word[1], bool(currencies))
             if scale is not None:
                 after = after[word.end() :]
                 word = _WORD.match(after)
+            elif after[:1] == word[1][:1]:
+                attached = _ATTACHED.get(word[1])
+        if scale is None and not percent:
+            other_end = _RANGE.match(after)
+            if other_end:
+                percent = other_end[1] == "%"
+                scale = None if percent else _multiple(other_end[1], bool(currencies))
+                from_range = scale is not None
+        pounds = False
         if word and not currencies:
             name = word[1] if word[1] in _MONEY else word[1].lower().removesuffix("s")
             currencies = _MONEY.get(name, ())
+            pounds = name == "pound"
         yield FoundNumber(
             value=value,
             bracketed=bool(m["open"]) and after.lstrip(" %")[:1] == ")",
@@ -310,23 +386,65 @@ def find_numbers(text: str) -> Iterator[FoundNumber]:
             start=m.start(),
             end=m.end(),
             decimals=len(m["digits"].partition(".")[2]) - exponent,
-            spread=float(spread[1]) if spread else None,
+            spread=spread,
+            maybe_pounds=pounds,
+            attached=attached,
+            from_range=from_range,
         )
+
+
+def _multiple(word: str, money: bool) -> float | None:
+    name = word.lower()
+    found = _SCALES.get(name) or _SCALES.get(name.removesuffix("s")) or _CLEAR.get(name)
+    return found or (_SHORT.get(name) if money else None)
+
+
+def _stated_spread(value: float, after: str) -> tuple[float | None, str]:
+    """The uncertainty written after a number, and the text with it removed."""
+    unit = _UNIT.match(after)
+    for start in (0, unit.end() if unit else 0):
+        found = _SPREAD.match(after, start)
+        if not found:
+            continue
+        rest = after[found.end() :]
+        if not found[2]:
+            return float(found[1]), after[:start] + rest
+        if leading_unit(rest) is not None:
+            return abs(value) * float(found[1]) / 100, after[:start] + rest  # 5.0 ± 4% kg
+        return float(found[1]), after[:start] + "%" + rest  # 12.5 ± 0.3%
+    return None, after
 
 
 def leading_unit(text: str) -> pint.Unit | None:
     """The unit written straight after a number, if there is one."""
+    degrees = _DEGREES.match(text)
+    if degrees:
+        return units.parse("degC" if degrees[1][0].lower() == "c" else "degF")
+    power = _POWER_WORD.match(text)
+    if power:
+        base = _named_unit(power[2])
+        return None if base is None else base ** (2 if power[1][0] in "sS" else 3)
     words = _UNIT.match(text)
     if not words:
         return None
-    first = words[1].rstrip("-*/")
-    second = words[2]
-    for candidate in (f"{first}/{second}" if second else first, first):
+    first = _named_unit(words[1].rstrip("-*/"))
+    second = _named_unit(words[2]) if words[2] else None
+    return first / second if first is not None and second is not None else first
+
+
+def _named_unit(word: str) -> pint.Unit | None:
+    """A unit, unless it is more likely an ordinary word. pint reads "units" as micro-nits."""
+    if word.isalpha() and word.islower() and len(word) > 3 and word.isascii():
         try:
-            return units.parse(candidate)
-        except UnitError:
-            continue
-    return None
+            readings = units.ureg.parse_unit_name(word)
+        except Exception:  # pint raises many unrelated types for bad text
+            return None
+        if not _LONG_PREFIX.match(word) and all(prefix for prefix, _, _ in readings):
+            return None
+    try:
+        return units.parse(word)
+    except UnitError:
+        return None
 
 
 # -- text -------------------------------------------------------------------------------
@@ -379,9 +497,18 @@ class _Squashed:
             a, b = first + number.start, first + number.end
             if a < start or b > end:
                 continue
-            scale, money = self._heading(a) if self._ends_a_row(b) else (None, ())
+            row = self._ends_a_row(b)
+            scale, money, far, exceptions = self._heading(a) if row else (None, (), None, False)
+            label = self.text[self._line_start(a) : a]
+            per = row and _PER_SOMETHING.search(label) is not None
             number = replace(
-                number, table_scale=scale, table_currencies=money, piece=self._piece(a, b)
+                number,
+                table_scale=None if per else scale,
+                table_currencies=money,
+                far_scale=None if per else far,
+                exceptions=exceptions,
+                per_something=per and scale is not None,
+                piece=self._piece(a, b),
             )
             yield number
             longer = self._longer(a, b)
@@ -392,21 +519,39 @@ class _Squashed:
         """True if only figures follow on the line, as in a table and unlike in a sentence."""
         following = bisect_right(self._breaks, place)
         stop = self._breaks[following] if following < len(self._breaks) else len(self.text)
-        words = re.findall(r"[A-Za-z]{3,}", self.text[place:stop])
-        return all(word in _MONEY for word in words)
+        rest = self.text[place:stop].strip()
+        words = [w for w in re.findall(r"[A-Za-z]{3,}", rest) if w not in _MONEY]
+        return len(words) <= 1 and not (words and rest.endswith("."))
 
-    def _heading(self, place: int) -> tuple[str | None, tuple[str, ...]]:
-        """Multiple and currency announced for a table, as in "In thousands of US dollars"."""
+    def _line_start(self, place: int) -> int:
+        before = bisect_right(self._breaks, place)
+        return self._breaks[before - 1] if before else 0
+
+    def _heading(self, place: int) -> tuple[str | None, tuple[str, ...], str | None, bool]:
+        """Multiple and currency announced for a table, as in "In thousands of US dollars".
+
+        Then a multiple announced too far up to be sure that it applies, and whether some figures
+        are said to be an exception.
+        """
         paragraph = bisect_right(self._blank, place)
-        start = self._blank[paragraph - 3] if paragraph >= 3 else 0
-        scale: str | None = None
-        money: tuple[str, ...] = ()
-        for m in _IN_SCALE.finditer(self.text, max(start, place - 4000), place):
-            scale = (m[1] or m[2] or "thousand").lower()
-            stated = _HEADING_MONEY.search(self.text[m.start() : min(m.end() + 40, place)])
-            word = stated[0].lower().removesuffix("s") if stated else ""
-            money = _MONEY.get(word) or _MONEY.get(word.upper()) or ()
-        return scale, money
+        near = self._blank[paragraph - 3] if paragraph >= 3 else 0
+        last = None
+        for last in _IN_SCALE.finditer(self.text, max(0, place - 20_000), place):  # noqa: B007
+            pass
+        if last is None:
+            return None, (), None, False
+        short = (last[4] or "").lower()
+        name = last[1] or last[2] or ("thousand" if last[3] or short == "k" else "")
+        scale = name.lower() or ("billion" if short in ("bn", "b") else "million")
+        if last.start() < near:
+            return None, (), scale, False
+        stated = _HEADING_MONEY.search(self.text[last.start() : min(last.end() + 40, place)])
+        word = stated[0].lower().removesuffix("s") if stated else ""
+        excepted = re.search(
+            r"\b(?:except|unless|excluding)\b", self.text[last.start() : place][:80]
+        )
+        currencies = _MONEY.get(word) or _MONEY.get(word.upper()) or ()
+        return scale, currencies, None, excepted is not None
 
     def _piece(self, start: int, end: int) -> bool:
         return self._longer(start, end) is not None
@@ -418,6 +563,8 @@ class _Squashed:
         while end in self._single and re.match(r" \d{3}(?!\d)", self.text[end : end + 5]):
             end += 4
         whole = self.text[start:end]
+        if whole.count(" ") > 4:
+            return None  # a row of separate readings
         if re.fullmatch(r"[1-9]\d{0,2}(?: \d{3})+", whole):
             return float(whole.replace(" ", ""))
         return None
@@ -440,23 +587,33 @@ class _Text(HTMLParser):
     """The text a person would see, as far as that can be told without a browser."""
 
     _HIDDEN = {"script", "style", "template", "noscript", "head", "title", "ix:hidden"}
+    _IN_HEAD = {"title", "meta", "link", "style", "script", "base", "noscript", "template"}
     _VOID = {"br", "hr", "img", "input", "meta", "link", "col", "wbr", "area", "base", "source"}
     _CELL = {"td", "th"}
     _LINE = {"br", "tr", "li", "div"}
     _PARAGRAPH = {"p", "table", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "section"}
+    # Their closing tags are optional, so a new one ends the one before.
+    _REPLACES = {"li": {"li"}, "p": {"p"}, "td": _CELL, "th": _CELL, "tr": {"td", "th", "tr"}}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.open: list[tuple[str, bool]] = []
-        self.raised: list[str] = []
+        self.count: Counter[str] = Counter()
 
     @property
     def hidden(self) -> bool:
         return bool(self.open) and self.open[-1][1]
 
+    def _close(self, tag: str) -> None:
+        while self.count[tag]:
+            name, _ = self.open.pop()
+            self.count[name] -= 1
+            if name == tag:
+                return
+
     def _space(self, tag: str) -> None:
-        inside_cell = any(name in self._CELL for name, _ in self.open)
+        inside_cell = self.count["td"] + self.count["th"] > 0
         if tag in self._CELL:
             self.parts.append("  ")
         elif tag in self._LINE or (tag in self._PARAGRAPH and inside_cell):
@@ -465,6 +622,10 @@ class _Text(HTMLParser):
             self.parts.append("\n\n")
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.count["head"] and tag not in self._IN_HEAD:
+            self._close("head")
+        while self.open and self.open[-1][0] in self._REPLACES.get(tag, ()):
+            self._close(self.open[-1][0])
         self._space(tag)
         if tag in self._VOID:
             return
@@ -477,6 +638,7 @@ class _Text(HTMLParser):
             or "visibility:hidden" in style
         )
         self.open.append((tag, self.hidden or hides))
+        self.count[tag] += 1
         if tag in ("sup", "sub") and not self.hidden:
             # Keeps 5<sup>2</sup> from turning into 52.
             self.parts.append("^" if tag == "sup" else "_")
@@ -485,9 +647,7 @@ class _Text(HTMLParser):
         self._space(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in (name for name, _ in self.open):
-            while self.open.pop()[0] != tag:
-                pass
+        self._close(tag)
         self._space(tag)
 
     def handle_data(self, data: str) -> None:
