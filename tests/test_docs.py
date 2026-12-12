@@ -1,0 +1,63 @@
+"""Everything the documentation shows must really happen."""
+
+import doctest
+import pathlib
+import re
+import subprocess
+import sys
+
+import nbformat
+import pytest
+from nbclient import NotebookClient
+
+import tallymark as tm
+
+ROOT = pathlib.Path(__file__).parents[1]
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_readme_examples():
+    result = doctest.testfile(str(ROOT / "README.md"), module_relative=False, encoding="utf-8")
+    assert result.attempted >= 6
+    assert result.failed == 0
+
+
+def test_the_first_example_is_short_and_right():
+    code, output = re.findall(r"```(?:python|text)\n(.*?)```", README, re.S)[:2]
+    assert len([line for line in code.splitlines() if line.strip()]) <= 5
+    run = subprocess.run(
+        [sys.executable, "-X", "utf8", "-c", code], capture_output=True, encoding="utf-8"
+    )
+    assert run.stdout == output, run.stderr
+
+
+def test_the_basics_need_few_names():
+    basic = README.split("## What you can ask")[0] + README.split("Say how you know")[0]
+    used = set(re.findall(r"tm\.(\w+)", basic)) - {"pi"}
+    assert len(used) <= 5, used
+
+
+def test_every_public_name_is_documented():
+    for name in tm.__all__:
+        thing = getattr(tm, name)
+        if callable(thing):
+            assert thing.__doc__, name
+
+
+@pytest.mark.parametrize(
+    "path", sorted((ROOT / "lessons").glob("*.ipynb")), ids=lambda p: p.stem
+)
+def test_lessons_still_give_the_saved_output(path):
+    saved = nbformat.read(path, as_version=4)
+    fresh = nbformat.read(path, as_version=4)
+    NotebookClient(fresh, timeout=120, resources={"metadata": {"path": str(ROOT)}}).execute()
+
+    def texts(notebook):
+        return [
+            o.get("text") or o["data"]["text/plain"]
+            for cell in notebook.cells
+            for o in cell.get("outputs", [])
+        ]
+
+    assert texts(saved), "the notebook was saved without output"
+    assert texts(fresh) == texts(saved)
