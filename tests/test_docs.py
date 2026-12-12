@@ -32,7 +32,8 @@ def test_the_first_example_is_short_and_right():
 
 
 def test_the_basics_need_few_names():
-    basic = README.split("## What you can ask")[0] + README.split("Say how you know")[0]
+    # Everything up to a first saved report. Looking quotes up comes after that.
+    basic = README.split("If a number comes from")[0]
     used = set(re.findall(r"tm\.(\w+)", basic)) - {"pi"}
     assert len(used) <= 5, used
 

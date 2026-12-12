@@ -77,6 +77,39 @@ Basis: measured
 The right answer at 2000 is 0.032, so that number is 48% too high. The label is what tells you,
 and everything you calculate from it carries the label too.
 
+## Hand it to somebody else
+
+```python
+tm.report(g, title="Gravity from a pendulum").save("pendulum.html")
+```
+
+That is one web page with the result, the doubts, the steps and the sources. It works offline.
+Anyone can check it:
+
+```text
+$ tallymark verify pendulum.html
+OK           Data: matches its hash, so it was not changed by accident
+OK           Page: what you see matches the data
+OK           Arithmetic: 5 steps repeated, same answers
+OK           Sources: no cited numbers to look up
+```
+
+This shows the page is consistent. It does not show who made it or whether the sources are
+right.
+
+If a number comes from a text or HTML file, tallymark can look it up for you, and refuse it if the
+quote is missing or says something else:
+
+```python
+tm.cited(
+    1.2,
+    "million USD",
+    source="2025 report",
+    quote="Revenue was $1.2 million in 2025",
+    document="report.txt",
+)
+```
+
 ## Say how you know
 
 | Use | For |
@@ -98,11 +131,11 @@ shows `?` instead of pretending it is zero.
 - It handles one number at a time, not arrays.
 - The ± comes from your inputs. It does not include errors in the formula itself.
 - The ± is approximate where a curve bends sharply. `tm.monte_carlo(x)` gives a second opinion.
-- It can't tell whether a source is right, only what you said the source was.
+- It can't tell whether a source is right. It can only check that a quote is really there.
 
 ## Learn
 
-Three short notebooks in [lessons](lessons): a pendulum, a resistor and a pipe.
+Four short notebooks in [lessons](lessons): a pendulum, a resistor, a pipe and a report.
 [SPEC.md](SPEC.md) defines exactly what everything means.
 
 ## How it compares
