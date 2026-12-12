@@ -18,7 +18,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-agent = ["mcp>=1.2"]
+agent = ["mcp>=2"]
 dev = ["pytest", "hypothesis", "GTC", "numpy", "ruff", "mypy", "nbformat", "nbclient", "ipykernel", "build"]
 
 [project.scripts]

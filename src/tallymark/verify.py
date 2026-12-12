@@ -9,7 +9,7 @@ from pathlib import Path
 
 from tallymark.errors import RecordError, SourceError, TallymarkError
 from tallymark.names import resolve
-from tallymark.record import Rebuilt, canonical, fingerprint, parse
+from tallymark.record import Json, Rebuilt, canonical, fingerprint, parse
 from tallymark.report import DATA_CLOSE, DATA_OPEN, render
 from tallymark.sources import Document, match, read_document
 from tallymark.value import Value, walk
@@ -65,6 +65,14 @@ def verify(path: str | Path, documents: Iterable[str | Path] = ()) -> Verificati
     findings.append(_arithmetic(rebuilt))
     findings += _sources(rebuilt, documents)
     return Verification(tuple(findings))
+
+
+def load(path: str | Path) -> Json:
+    """The data inside a saved report, refused if it does not match its hash."""
+    record = parse(_data(_read(Path(path))))
+    if _intact(record).status != OK:
+        raise RecordError(f"{Path(path).name} was changed after it was saved")
+    return record
 
 
 def _read(path: Path) -> str:

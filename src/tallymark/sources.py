@@ -130,6 +130,7 @@ class FoundNumber:
     following: str
     start: int
     end: int
+    decimals: int
 
     def fits(self, value: float, unit: pint.Unit, reasons: list[str]) -> list[str] | None:
         """Notes if this could be the claimed number, None if it is not."""
@@ -173,7 +174,7 @@ class FoundNumber:
     def _check_unit(
         self, unit: pint.Unit, notes: list[str], reasons: list[str]
     ) -> list[str] | None:
-        stated = _leading_unit(self.following)
+        stated = leading_unit(self.following)
         if stated == unit:
             return notes
         if stated is not None and stated.dimensionality == unit.dimensionality:
@@ -208,10 +209,17 @@ def find_numbers(text: str) -> Iterator[FoundNumber]:
         )
         if code and code[1] in units.CURRENCIES:
             currencies = (code[1],)
-        yield FoundNumber(value, closed, scale, percent, currencies, after, m.start(), m.end())
+        yield FoundNumber(
+            value, closed, scale, percent, currencies, after, m.start(), m.end(), _decimals(m)
+        )
 
 
-def _leading_unit(text: str) -> pint.Unit | None:
+def _decimals(m: re.Match[str]) -> int:
+    places = len(m["digits"].partition(".")[2])
+    return places - int((m["exp"] or "e0")[1:])
+
+
+def leading_unit(text: str) -> pint.Unit | None:
     """The unit written straight after a number, if there is one."""
     words = re.match(r"\s?([A-Za-zµμΩ°²³/·*^0-9-]+)(?:\s(?:per|/)\s?([A-Za-z]+))?", text)
     if not words:
