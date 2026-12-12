@@ -10,10 +10,11 @@ from typing import Any
 from uncertainties import ufloat
 
 from tallymark import units
+from tallymark.curve import step_gross, step_rounding
 from tallymark.errors import RecordError, TallymarkError
 from tallymark.formula import Argument, Call, Check, Choices, Limit, Range, judge
 from tallymark.names import resolve
-from tallymark.value import BASES, OPERATIONS, Value, _central, _spread, apply, walk
+from tallymark.value import BASES, OPERATIONS, Value, _spread, apply, walk
 
 FORMAT = "tallymark/1"
 MAX_NODES = 5_000
@@ -146,6 +147,8 @@ class Rebuilt:
         self.not_recomputed: list[str] = []
         self.values: list[Value] = []
         self.recomputed = 0
+        self._dust: dict[int, float] = {}
+        self._gross: dict[int, float] = {}
         nodes = _get(record, "nodes", list)
         if not 0 < len(nodes) <= MAX_NODES:
             raise RecordError(f"a report must have between 1 and {MAX_NODES} steps")
@@ -200,7 +203,7 @@ class Rebuilt:
                 raise RecordError(f"{label} is damaged")
             if not stated and u is not None:
                 raise RecordError(f"{label} has an uncertainty that is marked as not stated")
-            return Value(
+            leaf = Value(
                 ufloat(value, u) if u else value,
                 unit,
                 op,
@@ -210,6 +213,8 @@ class Rebuilt:
                 name=name,
                 evidence=_evidence(node.get("evidence")),
             )
+            self._dust[id(leaf)], self._gross[id(leaf)] = 0.0, u or 0.0
+            return leaf
 
         if op == "formula":
             result = self._formula(node, inputs, label)
@@ -290,40 +295,27 @@ class Rebuilt:
         unit: Any,
         stated: bool,
     ) -> None:
+        self._dust[id(result)], self._gross[id(result)] = 0.0, 0.0
         if result._unit != unit:
             self.problems.append(
                 f"{label} is recorded in {units.text(unit) or 'no unit'} but works out in "
                 f"{result.unit or 'no unit'}"
             )
             return
-        dust = _dust(result)
+        dust = self._dust[id(result)] = step_rounding(result, self._dust)
+        gross = self._gross[id(result)] = step_gross(result, self._gross)
         again_u = _spread(result._mag)
-        if not _near(result.magnitude, value, dust):
+        if not _near(result.magnitude, value, 10 * dust):
             self.problems.append(
                 f"{label} is recorded as {value:.10g} but works out as {result.magnitude:.10g}"
             )
-        elif not _near(again_u, u or 0.0, dust if again_u < 1e-9 * abs(value) else 0.0):
+        elif not _near(again_u, u or 0.0, 1e-13 * gross):
             self.problems.append(
                 f"{label} has a recorded uncertainty of {u or 0:.6g} but it works out as "
                 f"{again_u:.6g}"
             )
         elif result.u_stated != stated:
             self.problems.append(f"{label} is wrong about whether its uncertainty is known")
-
-
-def _dust(result: Value) -> float:
-    """What rounding may leave behind in one step, in the unit of the result."""
-    if result.op in ("+", "-"):
-        sizes = []
-        for x in result.inputs:
-            if isinstance(x, Value):
-                same = x._unit.dimensionality == result._unit.dimensionality
-                offset = units.is_offset(x._unit) or units.is_offset(result._unit)
-                sizes.append(abs(_central(x._mag_in(result._unit)) if same and not offset else 0.0))
-            else:
-                sizes.append(abs(x))
-        return 1e-13 * max(sizes)
-    return 1e-13 if result.op in ("sin", "cos", "tan", "log", "log10") else 0.0
 
 
 def _near(a: float, b: float, dust: float) -> bool:

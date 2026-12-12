@@ -39,6 +39,7 @@ class Value:
         "evidence",
         "call",
         "_curvature",
+        "_gross",
     )
 
     # Makes numpy numbers hand the calculation over to us instead of taking us apart.
@@ -69,6 +70,7 @@ class Value:
         self.evidence = evidence
         self.call = call
         self._curvature: float | None = None
+        self._gross = 0.0
 
     # -- reading ------------------------------------------------------------------------
 
@@ -85,18 +87,13 @@ class Value:
     def u(self) -> float | None:
         """Standard uncertainty in this value's unit, or None if nothing is known."""
         spread = _spread(self._mag)
-        if spread < 1e-3 * self.curvature:
+        if spread < 0.02 * self.curvature:
             return None
-        if spread and not self.is_leaf and spread < 1e-12 * self._expected_spread():
-            spread = 0.0  # what is left when equal and opposite effects cancel
+        if spread < 1e-13 * self._gross:
+            spread = 0.0  # what rounding leaves when equal and opposite effects cancel
         if not spread and self.missing_uncertainty:
             return None
         return spread
-
-    def _expected_spread(self) -> float:
-        """How uncertain this would be if nothing cancelled, going by the least certain input."""
-        relative = (_spread(v._mag) / abs(v.magnitude) for v in self.leaves if v.magnitude)
-        return abs(self.magnitude) * max(relative, default=0.0)
 
     @property
     def curvature(self) -> float:
@@ -455,6 +452,8 @@ def _divide(a: Arg, b: Arg) -> Outcome:
 
 
 def _power(a: Arg, b: Arg) -> Outcome:
+    if _central(_mag(b)) == 0 and _spread(_mag(b)) == 0:
+        return _check_power(_mag(a), 0.0), units.PLAIN
     if isinstance(b, Value):
         if not b._unit.dimensionless:
             raise UnitError(f"a power must be a plain number, not {_unit_name(b._unit)}")
@@ -536,6 +535,10 @@ OPERATIONS = frozenset(_RULES) | {"to"}
 
 def _central(mag: Any) -> float:
     return mag if isinstance(mag, float) else float(mag.nominal_value)
+
+
+def _mag(arg: Arg) -> Any:
+    return arg._mag if isinstance(arg, Value) else arg
 
 
 def _spread(mag: Any) -> float:

@@ -17,7 +17,8 @@ _MAX_PARTS = 150
 _MAX_ROWS = 60
 T = TypeVar("T")
 CURVED = (
-    "The formula curves too sharply here for the usual ±. tm.monte_carlo gives a better answer."
+    "The usual ± can't be trusted here. Within the uncertainty, the formula curves too sharply or "
+    "has no answer. Try tm.monte_carlo."
 )
 
 
@@ -274,18 +275,19 @@ def budget_of(value: Value, found: dict[int, str]) -> Budget:
     u = value.u
     if u:
         parts = value._mag.error_components()
+        noise = max(1e-9 * u, 1e-13 * value._gross)  # shares this small are only rounding
         for leaf in history:
             size = 0.0 if isinstance(leaf._mag, float) or not leaf.is_leaf else parts.get(leaf._mag)
-            if size:
+            if size and size > noise:
                 shares.append(Share(called(leaf, names), size, 100 * (size / u) ** 2))
-        shares.sort(key=lambda s: -s.percent)
+        shares.sort(key=lambda s: -round(s.percent, 6))
     missing = tuple(called(v, names) for v in value.missing_uncertainty)
     uncertain = any(v.u for v in history if v.is_leaf)
     return Budget(tuple(shares), value.unit, missing, bool(value.curvature), uncertain)
 
 
 def _percent(x: float) -> str:
-    if 99.95 <= x < 100:
+    if 99.95 <= x < 100 - 1e-6:
         return ">99.9%"
     return "<0.1%" if x < 0.05 else f"{x:.1f}%"
 

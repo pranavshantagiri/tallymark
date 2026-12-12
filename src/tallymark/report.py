@@ -77,9 +77,13 @@ def make_report(
         raise TallymarkError(f"a report can have up to {MAX_RESULTS} results")
     record = to_record(values, found, title, author, notes)
     html = _page_of(Rebuilt(record), record)
-    names = resolve(walk(*values), found)
-    measure(values)
-    if html != render(values, names, title, author, notes, canonical(record)):
+    history = walk(*values)
+    before = [(v, v._curvature, v._gross) for v in history]
+    measure(values, everything=True)
+    again = render(values, resolve(history, found), title, author, notes, canonical(record))
+    for v, curvature, gross in before:  # leave no trace, so printing later is not affected
+        v._curvature, v._gross = curvature, gross
+    if html != again:
         raise TallymarkError("this calculation can't be saved in a form that can be checked")
     return Report(html, record)
 
@@ -94,7 +98,7 @@ def _page_of(rebuilt: Rebuilt, record: dict[str, Any]) -> str:
 
 
 def page_again(rebuilt: Rebuilt, record: dict[str, Any]) -> str:
-    measure(rebuilt.results)
+    measure(rebuilt.results, everything=True)
     names = resolve(walk(*rebuilt.results), {})
     return render(
         rebuilt.results,

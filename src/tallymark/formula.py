@@ -278,7 +278,7 @@ def judge(name: str, limit: Limit, argument: Any) -> Check:
 
 
 def _vague(argument: Any) -> bool:
-    return isinstance(argument, Value) and not argument.u_complete
+    return isinstance(argument, Value) and bool(argument.missing_uncertainty)
 
 
 def _position(name: str, limit: Range, argument: Any) -> tuple[float, float]:

@@ -131,16 +131,23 @@ This is pattern matching on English text. It can miss things, such as text hidde
 Uncertainty is propagated to first order, along slopes. Where a formula is level or sharply curved
 that gives an answer that is too small, or zero.
 
-So each result is also recalculated with its inputs nudged up and down by about one standard
-uncertainty. What does not cancel is the effect of the curve. If it is more than half the usual
-uncertainty, the result counts as incomplete: it is shown as "at least", or as `?` when the usual
-method gives practically nothing. `.curvature` holds the size of the effect.
+So each result is also worked out again with its inputs moved to 32 places spread over their
+uncertainty. If the answers spread more than 10% wider than the slopes predict, or some have no
+answer, the result counts as incomplete: it is shown as "at least", or as `?` when the usual method
+gives practically nothing. `.curvature` holds the spread that was found.
+
+Dividing by something less than 4 standard uncertainties from zero always counts as incomplete,
+because a few answers are then enormous and no `+/-` describes them.
 
     tm.measured(0, "m", 1) ** 2           0 +/- ? m^2
     tm.sin(tm.measured(90, "degree", 5))  1 +/- ?
 
-Below that level the stated uncertainty can be up to about a fifth too small.
-`tm.monte_carlo(value)` gives a second opinion by drawing inputs from normal distributions.
+This is a check at 32 places, not a proof. In 2500 random calculations, 4 results without a warning
+had a stated uncertainty more than 15% too small. The worst should have been 1.5 times as large.
+
+`tm.monte_carlo(value)` gives a second opinion by drawing inputs from normal distributions. It
+leaves out draws that have no answer and says how many, up to 5%. When a few answers are so extreme
+that the `+/-` means little, it says to use the 95% range.
 
 ## M14. Formulas
 

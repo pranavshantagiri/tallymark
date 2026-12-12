@@ -88,7 +88,10 @@ def divide(a: pint.Unit, b: pint.Unit) -> tuple[pint.Unit, float]:
 
 
 def _tidy(unit: Any) -> tuple[pint.Unit, float]:
-    """Collapse leftovers such as m/mm into a plain factor."""
+    """Collapse leftovers such as m/mm into a plain factor, and drop m to the power 0."""
+    if any(power == 0 for power in dict(unit._units).values()):
+        kept = {name: power for name, power in dict(unit._units).items() if power != 0}
+        unit = ureg.Unit(pint.util.UnitsContainer(kept))
     factor = plain_factor(unit)
     if factor is not None and len(dict(unit._units)) > 1:
         return PLAIN, factor

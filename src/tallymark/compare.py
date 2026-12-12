@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import random
 import statistics
 from dataclasses import dataclass
 
-from tallymark.curve import repeat, rounding
+from tallymark.curve import Plan, step_rounding
 from tallymark.errors import TallymarkError
 from tallymark.names import from_caller, resolve
 from tallymark.value import Value, _spread, apply, walk
@@ -45,8 +46,15 @@ def agree(a: Value | float, b: Value | float, k: float = 2) -> Agreement:
     if not difference.u_complete:
         return Agreement(None, difference, k)
     u = difference.u or 0.0
-    close = abs(difference.magnitude) <= k * u + 10 * rounding(walk(difference))[-1]
+    close = abs(difference.magnitude) <= k * u + 10 * _rounding_of(difference)
     return Agreement(close, difference, k)
+
+
+def _rounding_of(value: Value) -> float:
+    found: dict[int, float] = {}
+    for step in walk(value):
+        found[id(step)] = step_rounding(step, found)
+    return found[id(value)]
 
 
 @dataclass(frozen=True)
@@ -61,6 +69,12 @@ class MonteCarlo:
     draws: int
     missing: tuple[str, ...]
     labels: tuple[str, ...]
+    no_answer: int = 0
+
+    @property
+    def lopsided(self) -> bool:
+        """Whether a few extreme answers make ``u`` meaningless. The range still holds."""
+        return self.u > 2 * (self.high - self.low) / (2 * 1.96)
 
     def __str__(self) -> str:
         at_least = " at least" if self.missing else ""
@@ -69,6 +83,10 @@ class MonteCarlo:
             + (f"  [{', '.join(self.labels)}]" if self.labels else ""),
             f"95% of {self.draws} draws fell between {self.low:.4g} and {self.high:.4g}",
         ]
+        if self.lopsided:
+            lines.append("A few answers are extreme, so use this range and not the ±")
+        if self.no_answer:
+            lines.append(f"Left out: {self.no_answer} more draws that gave no answer")
         if self.missing:
             lines.append("Not varied, uncertainty not known: " + ", ".join(self.missing))
         return "\n".join(lines)
@@ -76,7 +94,7 @@ class MonteCarlo:
     __repr__ = __str__
 
 
-def monte_carlo(value: Value, draws: int = 5000, seed: int = 0) -> MonteCarlo:
+def monte_carlo(value: Value, draws: int = 20_000, seed: int = 0) -> MonteCarlo:
     """Check an uncertainty by drawing every input from a normal distribution.
 
     Useful when a formula is strongly curved, where the usual method can be badly wrong.
@@ -97,15 +115,21 @@ def monte_carlo(value: Value, draws: int = 5000, seed: int = 0) -> MonteCarlo:
     if not any(_spread(v._mag) for v in history if v.is_leaf):
         raise TallymarkError("there is nothing to vary: no input has a known uncertainty above 0")
     rng = random.Random(seed)
+    plan = Plan(history)
+    spread = {i: _spread(history[i]._mag) for i in plan.leaves}
     results: list[float] = []
-    for _ in range(draws):
-        result = repeat(history, lambda v: rng.gauss(v.magnitude, _spread(v._mag)))[-1]
-        if result is None:
+    no_answer = 0
+    while len(results) < draws:
+        result = plan.run({i: rng.gauss(plan.start[i], u) for i, u in spread.items()})[-1]
+        if not math.isnan(result):
+            results.append(result)
+            continue
+        no_answer += 1
+        if no_answer > max(0.05 * draws, 1):
             raise TallymarkError(
-                "some randomly varied inputs gave no answer, such as the square root of a "
-                "negative number. The uncertainty is too big for this formula"
+                "too many of the randomly varied inputs gave no answer, such as the square root "
+                "of a negative number. The uncertainty is too big for this formula"
             )
-        results.append(result)
     results.sort()
     names = resolve(history, from_caller(2))
     return MonteCarlo(
@@ -117,4 +141,5 @@ def monte_carlo(value: Value, draws: int = 5000, seed: int = 0) -> MonteCarlo:
         draws,
         tuple(called(v, names) for v in value.missing_uncertainty),
         tuple(labels(value)),
+        no_answer,
     )

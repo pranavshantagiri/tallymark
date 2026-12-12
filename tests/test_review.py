@@ -62,7 +62,7 @@ def test_ordinary_formulas_are_not_called_curved():
         m(25, "degC", 0.5) - m(20, "degC", 0.5),
         x * 0,
         tm.exp(m(1, "", 0.1)),
-        1 / m(1, "", 0.2),
+        1 / m(1, "", 0.1),  # at 0.2 the real spread is 23% wider
         tm.sin(m(30, "degree", 3)),
     ):
         assert value.u_complete, value
