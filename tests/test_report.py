@@ -353,8 +353,7 @@ def test_exit_codes(tmp_path, capsys):
     tamper(path, CHANGES["value"])
     assert cli.main(["verify", str(path)]) == 1
     path = save(tmp_path, tm.cited(5, "m", 0.1, source="a book") * 1)
-    assert cli.main(["verify", str(path)]) == 0
-    assert cli.main(["verify", "--strict", str(path)]) == 1
+    assert cli.main(["verify", str(path)]) == 3
 
 
 def test_units_survive_saving(tmp_path):

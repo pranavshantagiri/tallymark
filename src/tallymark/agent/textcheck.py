@@ -95,7 +95,7 @@ def _agrees(number: FoundNumber, value: Value) -> bool:
         stated = leading_unit(number.following)
         if stated is not None and stated != unit and stated.dimensionality == unit.dimensionality:
             actual = _central(value._mag_in(stated))
-    if number.either_sign:
+    if number.bracketed:
         actual, written = abs(actual), abs(written)
     return abs(actual - written) <= step * (1 + 1e-9) + 1e-9 * abs(actual)
 

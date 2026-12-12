@@ -7,7 +7,8 @@ from hypothesis import strategies as st
 import tallymark as tm
 from tallymark.value import BASES
 
-numbers = st.floats(0.01, 1000)
+# Up to 10% uncertain. Beyond that many formulas really are too curved, which test_review covers.
+numbers = st.floats(10, 1000)
 spreads = st.floats(0.001, 1)
 makers = st.sampled_from([tm.measured, tm.assumed, tm.estimated])
 

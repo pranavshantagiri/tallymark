@@ -57,7 +57,8 @@ For an input with limits, where `x` is the central value and `u` its standard un
 | inside | everything else |
 | unknown | the input is `None`, so it could not be checked |
 
-Limits are inclusive. `outside`, `borderline` and `unknown` each add a warning. Only `outside`
+If the uncertainty of `x` is not known, only the central value is checked, and the message says
+so. Limits are inclusive. `outside`, `borderline` and `unknown` each add a warning. Only `outside`
 counts as extrapolated.
 
 ## M6. Identity
@@ -103,21 +104,43 @@ Values that are not finite (`nan`, `inf`) are refused, both as input and as a re
 
 | Check | Proves | Does not prove |
 | --- | --- | --- |
-| Intact | The data matches its hash and the visible page matches the data | Who wrote it. Someone can edit a report and recompute the hash |
-| Recomputed | The arithmetic gives the same answers again | That the formula was the right one |
-| Source matched | The quoted text and number are in the supplied document | That the document is correct or relevant |
+| Data and Page | The data matches its hash and the visible page matches the data | Who wrote it. Someone can edit a report and recompute the hash |
+| Arithmetic | The arithmetic gives the same answers again, and the limits give the same verdicts | That the formula was the right one |
+| Sources | The quoted text and number are in the supplied document | That the document is correct or relevant |
 
-Formulas whose steps were not recorded are reported as "not recomputed". `verify` never runs
-code from a report. No output says just "verified".
+Formulas whose steps were not recorded are reported as "not checked". A page made by another
+version of tallymark is not checked either. `verify` never runs code from a report. No output says
+just "verified".
 
-## M13. Linear approximation
+Exit codes of `tallymark verify`: 0 everything was checked and nothing is wrong, 1 something is
+wrong, 2 the file could not be read, 3 nothing is wrong but something was not checked.
 
-Uncertainty is propagated to first order. Where a curve is strongly bent this is inaccurate,
-and where it is level it wrongly gives zero. Level points are detected: the step counts as
-having unknown uncertainty, so the square of `0 +/- 1` is shown as `0 +/- ?`, not `0`.
+A report that `verify` would not accept is never saved. Reports hold up to 5000 steps.
 
-`tm.monte_carlo(value)` gives a second opinion by drawing inputs from normal distributions and
-repeating the calculation. Nothing warns about curves that are bent but not level.
+### Looking up a quote
+
+The number is read where it stands in the document, with the words around it. It is refused if the
+document gives another number, multiple, currency, unit or uncertainty there. What the document
+simply does not say is noted instead, and the notes appear in the report. "(in thousands)" above a
+table applies to rows of figures, not to sentences.
+
+This is pattern matching on English text. It can miss things, such as text hidden by a style sheet.
+
+## M13. Sharp curves
+
+Uncertainty is propagated to first order, along slopes. Where a formula is level or sharply curved
+that gives an answer that is too small, or zero.
+
+So each result is also recalculated with its inputs nudged up and down by about one standard
+uncertainty. What does not cancel is the effect of the curve. If it is more than half the usual
+uncertainty, the result counts as incomplete: it is shown as "at least", or as `?` when the usual
+method gives practically nothing. `.curvature` holds the size of the effect.
+
+    tm.measured(0, "m", 1) ** 2           0 +/- ? m^2
+    tm.sin(tm.measured(90, "degree", 5))  1 +/- ?
+
+Below that level the stated uncertainty can be up to about a fifth too small.
+`tm.monte_carlo(value)` gives a second opinion by drawing inputs from normal distributions.
 
 ## M14. Formulas
 
@@ -139,6 +162,13 @@ repeating the calculation. Nothing warns about curves that are bent but not leve
 - `strict=True` raises instead of warning when an input is outside.
 - If the function returns a plain number its steps were not recorded. Uncertainty then counts
   as missing if any input was uncertain.
+- Values inside lists, tuples, sets and dictionaries count as inputs. Values inside other objects,
+  or used without being passed in, are not seen if the function returns a plain number.
+
+## M15. Turns and hertz
+
+Converting between a turning speed such as rpm and hertz raises, because one turn per second could
+mean 1 Hz or 2π radians per second. Logarithmic units such as dBm are refused.
 
 ## Not included
 

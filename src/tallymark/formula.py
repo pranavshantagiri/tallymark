@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from numbers import Real
 from typing import Any, TypeVar
@@ -19,6 +19,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 VERDICTS = ("inside", "borderline", "outside", "unknown")
 # Lets 100 cm meet a limit of 1 m despite rounding in the last digit.
 _SLACK = 1e-12
+MAX_INSIDE = 1000
 
 
 @dataclass(frozen=True)
@@ -186,7 +187,32 @@ def _arguments(bound: inspect.BoundArguments, signature: inspect.Signature) -> d
             flat.update(value)
         else:
             flat[name] = value
-    return {name: _plain(value) for name, value in flat.items()}
+    found: dict[str, Argument] = {}
+    for name, value in flat.items():
+        inside = list(_inside(name, value))
+        if inside:
+            found.update(inside)
+        else:
+            found[name] = _plain(value)
+    return found
+
+
+def _inside(name: str, value: Any, depth: int = 0) -> Iterator[tuple[str, Value]]:
+    """Values kept in lists, tuples, sets, dictionaries or object arrays."""
+    if isinstance(value, Value):
+        if depth:
+            yield name, value
+        return
+    if depth > 4 or isinstance(value, str | bytes):
+        return
+    if isinstance(value, Mapping):
+        items = [(str(key), item) for key, item in value.items()]
+    elif isinstance(value, Collection) or type(value).__name__ == "ndarray":
+        items = [(str(i), item) for i, item in enumerate(value)]
+    else:
+        return
+    for key, item in items[:MAX_INSIDE]:
+        yield from _inside(f"{name}[{key}]", item, depth + 1)
 
 
 def _plain(value: Any) -> Argument:
@@ -243,11 +269,16 @@ def judge(name: str, limit: Limit, argument: Any) -> Check:
     elif not (_within(limit, centre - 2 * spread) and _within(limit, centre + 2 * spread)):
         verdict = "borderline"
     message = {
-        "inside": f"{name} = {shown} is within the valid range, {limit}",
+        "inside": f"{name} = {shown} is within the valid range, {limit}"
+        + (", but its uncertainty is not known" if _vague(argument) else ""),
         "borderline": f"{name} = {shown} may be outside the valid range, {limit}",
         "outside": f"{name} = {shown} is outside the valid range, {limit}",
     }[verdict]
     return Check(name, limit, verdict, message)
+
+
+def _vague(argument: Any) -> bool:
+    return isinstance(argument, Value) and not argument.u_complete
 
 
 def _position(name: str, limit: Range, argument: Any) -> tuple[float, float]:

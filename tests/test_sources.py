@@ -96,7 +96,7 @@ def test_a_quote_may_not_cut_a_number_short(document):
 
 def test_what_can_not_be_confirmed_is_noted(document):
     notes = cite(document, 1234.5, "thousand USD", "Payroll 1,234.5").evidence["notes"]
-    assert any("thousand" in note for note in notes)
+    assert any("USD" in note for note in notes)
     assert cite(document, 2025, "", "Annual report 2025").evidence["notes"] == []
 
 

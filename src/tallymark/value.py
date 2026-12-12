@@ -38,6 +38,7 @@ class Value:
         "name",
         "evidence",
         "call",
+        "_curvature",
     )
 
     # Makes numpy numbers hand the calculation over to us instead of taking us apart.
@@ -67,6 +68,7 @@ class Value:
         self.name = name
         self.evidence = evidence
         self.call = call
+        self._curvature: float | None = None
 
     # -- reading ------------------------------------------------------------------------
 
@@ -82,9 +84,32 @@ class Value:
     @property
     def u(self) -> float | None:
         """Standard uncertainty in this value's unit, or None if nothing is known."""
-        if isinstance(self._mag, float):
-            return None if self.missing_uncertainty else 0.0
-        return _spread(self._mag)
+        spread = _spread(self._mag)
+        if spread < 1e-3 * self.curvature:
+            return None
+        if spread and not self.is_leaf and spread < 1e-12 * self._expected_spread():
+            spread = 0.0  # what is left when equal and opposite effects cancel
+        if not spread and self.missing_uncertainty:
+            return None
+        return spread
+
+    def _expected_spread(self) -> float:
+        """How uncertain this would be if nothing cancelled, going by the least certain input."""
+        relative = (_spread(v._mag) / abs(v.magnitude) for v in self.leaves if v.magnitude)
+        return abs(self.magnitude) * max(relative, default=0.0)
+
+    @property
+    def curvature(self) -> float:
+        """How far the formula bends within the uncertainty, if that is too much to ignore.
+
+        Zero in ordinary cases. Otherwise ``u`` is too small, and ``tm.monte_carlo`` does better.
+        """
+        if self._curvature is None:
+            from tallymark.curve import measure
+
+            measure((self,))
+        assert self._curvature is not None
+        return self._curvature
 
     @property
     def is_leaf(self) -> bool:
@@ -111,7 +136,8 @@ class Value:
 
     @property
     def u_complete(self) -> bool:
-        return not self.missing_uncertainty
+        """Whether ``u`` covers every input and can be relied on."""
+        return not self.missing_uncertainty and not self.curvature
 
     @property
     def warnings(self) -> tuple[Warning_, ...]:
@@ -136,12 +162,22 @@ class Value:
     def _mag_in(self, target: pint.Unit) -> Any:
         if target == self._unit:
             return self._mag
+        if units.turns_meet_hertz(self._unit, target):
+            raise UnitError(
+                f"converting {_unit_name(self._unit)} to {_unit_name(target)} is ambiguous: one "
+                "turn per second could mean 1 Hz or 2π radians per second. Use 'turn/s' or 'rad/s' "
+                "to say which you mean"
+            )
         try:
             converted = units.ureg.Quantity(self._mag, self._unit).to(target).magnitude
         except pint.DimensionalityError:
             raise UnitError(
                 f"can't convert {_unit_name(self._unit)} to {_unit_name(target)}: "
                 "they measure different things"
+            ) from None
+        except OverflowError:
+            raise TallymarkError(
+                f"the value is too large to represent in {_unit_name(target)}"
             ) from None
         return _finite(converted, "to")
 
@@ -267,7 +303,9 @@ class Value:
         u = self.u
         number = format(self.magnitude, spec)
         if u:
-            number += f" ± {format(u, spec)}"
+            number += f" ±{'' if self.u_complete else ' at least'} {format(u, spec)}"
+        elif not self.u_complete:
+            number += " ± ?"
         return f"{number} {self.unit}".rstrip()
 
     def _repr_html_(self) -> str:
@@ -314,6 +352,9 @@ def apply(op: str, inputs: tuple[Any, ...], unit: pint.Unit | None = None) -> Va
     if op == "to":
         assert unit is not None and isinstance(args[0], Value)
         return Value(args[0]._mag_in(unit), unit, "to", args)
+    if len(args) == 2 and all(isinstance(x, Value) and not x.is_leaf for x in args):
+        for x in args:
+            _settle(x)
     try:
         mag, result_unit = _RULES[op](*args)
     except ZeroDivisionError:
@@ -326,7 +367,17 @@ def apply(op: str, inputs: tuple[Any, ...], unit: pint.Unit | None = None) -> Va
             "can't be added together or multiplied. Convert first with .to('kelvin')"
         ) from None
     mag = _finite(mag, op, args)
-    return Value(mag, result_unit, op, args, u_stated=not _is_flat(op, args, mag))
+    return Value(mag, result_unit, op, args)
+
+
+def _settle(x: Any) -> None:
+    """Add up what this value's uncertainty depends on so far.
+
+    Otherwise a loop such as ``y = y + y * r`` doubles the work for every round, and printing the
+    result takes hours.
+    """
+    if not isinstance(x._mag, float):
+        x._mag.derivatives  # noqa: B018
 
 
 Arg = Value | float
@@ -351,6 +402,8 @@ def _add(a: Arg, b: Arg, sign: int = 1) -> Outcome:
         except UnitError:
             raise _mismatch(a, b, sign) from None
         return (a._mag + other if sign > 0 else a._mag - other), a._unit
+    if not isinstance(a, Value) and not isinstance(b, Value):
+        return a + sign * b, units.PLAIN
     value, number = (a, b) if isinstance(a, Value) else (b, a)
     assert isinstance(value, Value) and isinstance(number, float)
     if number == 0 and not units.is_offset(value._unit):
@@ -524,28 +577,6 @@ def _finite(mag: Any, op: str, args: tuple[Arg, ...] = ()) -> Any:
     return mag
 
 
-def _is_flat(op: str, args: tuple[Arg, ...], mag: Any) -> bool:
-    """True where the usual method wrongly says an uncertain input has no effect.
-
-    The square of 0 ± 1 is the classic case: the curve is level at 0, so the first-order
-    uncertainty is 0 even though the answer is anything but certain.
-    """
-    if op == "*":
-        if _central(mag) != 0 or not all(_central(_mag(a)) == 0 for a in args):
-            return False
-    elif op not in _CURVED or (op == "**" and _central(_mag(args[1])) == 0):
-        return False
-    uncertain = all if op == "*" else any
-    if not uncertain(_spread(_mag(a)) > 0 for a in args):
-        return False
-    return _spread(mag) == 0
-
-
-def _mag(arg: Arg) -> Any:
-    return arg._mag if isinstance(arg, Value) else arg
-
-
-_CURVED = frozenset({"**", "sin", "cos"})
 _STEEP = frozenset({"**", "sqrt", "asin", "acos", "log", "log10"})
 
 
@@ -597,10 +628,14 @@ def make(
         "leaf",
         own_basis=basis,
         u_stated=u is not None,
-        source=(source or "").strip() or None,
-        name=(name or "").strip() or None,
+        source=_tidy_text(source),
+        name=_tidy_text(name),
         evidence=evidence,
     )
+
+
+def _tidy_text(text: str | None) -> str | None:
+    return (text or "").replace("\r\n", "\n").strip() or None
 
 
 def measured(
@@ -642,7 +677,10 @@ def cited(
         from tallymark.sources import match, read_document
 
         text = read_document(document)
-        found.evidence = match(quote, found.magnitude, found._unit, text).as_data()
+        evidence = match(
+            quote, found.magnitude, found._unit, text, found.u if u is not None else None
+        )
+        found.evidence = evidence.as_data()
     return found
 
 

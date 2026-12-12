@@ -13,8 +13,12 @@ from tallymark.value import Value, walk
 
 _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
 _MAX_DEPTH = 30
+_MAX_PARTS = 150
 _MAX_ROWS = 60
 T = TypeVar("T")
+CURVED = (
+    "The formula curves too sharply here for the usual ±. tm.monte_carlo gives a better answer."
+)
 
 
 # -- numbers ----------------------------------------------------------------------------
@@ -34,8 +38,7 @@ def plain_number(x: float, typed: bool = False) -> str:
 def number_text(value: Value) -> str:
     unit = f" {value.unit}" if value.unit else ""
     u = value.u
-    # Converting back and forth can leave an uncertainty that is only rounding dust.
-    if not u or u < 1e-13 * abs(value.magnitude):
+    if not u:
         number = plain_number(value.magnitude, typed=value.is_leaf)
         return f"{number} ± ?{unit}" if not value.u_complete else f"{number}{unit}"
     spread = " ± " if value.u_complete else " ± at least "
@@ -66,9 +69,15 @@ _STRENGTH = {"+": 1, "-": 1, "*": 2, "/": 2, "neg": 3, "**": 4}
 _SIGN = {"+": " + ", "-": " - ", "*": " × ", "/": " / "}
 
 
-def expression(value: Value, names: dict[int, str], depth: int = 0) -> str:
+def expression(value: Value, names: dict[int, str]) -> str:
     """How a value was calculated, stopping at values that have a name."""
-    if depth > _MAX_DEPTH:
+    return _expression(value, names, 0, [_MAX_PARTS])
+
+
+def _expression(value: Value, names: dict[int, str], depth: int, quota: list[int]) -> str:
+    # A short loop can describe a calculation with billions of parts, so stop counting early.
+    quota[0] -= 1
+    if depth > _MAX_DEPTH or quota[0] < 0:
         return "…"
     if value.op == "leaf":
         return number_text(value)
@@ -79,7 +88,7 @@ def expression(value: Value, names: dict[int, str], depth: int = 0) -> str:
             return f"({text})" if x < 0 and needs > 1 else text
         if id(x) in names:
             return names[id(x)]
-        text = expression(x, names, depth + 1)
+        text = _expression(x, names, depth + 1, quota)
         strength = _STRENGTH.get(x.op, 5)
         wrap = needs > 0 and (strength < needs or (x.is_leaf and " " in text))
         return f"({text})" if wrap else text
@@ -171,16 +180,11 @@ def explain_text(value: Value, found: dict[int, str]) -> str:
 
     lines += ["", f"Basis: {value.basis}"]
     missing = value.missing_uncertainty
-    given = [v for v in missing if v.is_leaf or v.call]
-    level = [v for v in missing if not (v.is_leaf or v.call)]
-    if given:
-        listed = ", ".join(_called(v, names) for v in given[:_MAX_ROWS])
+    if missing:
+        listed = ", ".join(called(v, names) for v in missing[:_MAX_ROWS])
         lines.append(f"Uncertainty not known for: {listed}")
-    if level:
-        listed = ", ".join(
-            expression(v, {k: n for k, n in names.items() if k != id(v)}) for v in level[:_MAX_ROWS]
-        )
-        lines.append(f"The curve is level here, so try tm.monte_carlo: {listed}")
+    if value.curvature:
+        lines.append(CURVED)
     if value.warnings:
         lines.append(f"Warnings: {len(value.warnings)} (see Formulas)")
     return "\n".join(lines)
@@ -192,7 +196,7 @@ def _trim(items: list[T], lines: list[str]) -> list[T]:
     return items[:_MAX_ROWS]
 
 
-def _called(value: Value, names: dict[int, str]) -> str:
+def called(value: Value, names: dict[int, str]) -> str:
     if id(value) in names:
         return names[id(value)]
     if value.call:
@@ -229,9 +233,13 @@ class Budget:
     shares: tuple[Share, ...]
     unit: str
     missing: tuple[str, ...]
+    curved: bool = False
+    cancels: bool = False
 
     def __str__(self) -> str:
-        if not self.shares and not self.missing:
+        if not self.shares and not self.missing and not self.curved:
+            if self.cancels:
+                return "The uncertainties of the inputs cancel out completely."
             return "Every input is exact, so there is no uncertainty to divide up."
         width = max((len(s.name) for s in self.shares), default=0)
         lines = ["Where the uncertainty comes from"] if self.shares else []
@@ -240,6 +248,8 @@ class Budget:
             lines.append(f"  {s.name:<{width}}  {s.percent_text:>6}  {amount}")
         if self.missing:
             lines.append("Can't be ranked, uncertainty not known: " + ", ".join(self.missing))
+        if self.curved:
+            lines.append(CURVED)
         return "\n".join(lines)
 
     __repr__ = __str__
@@ -267,10 +277,11 @@ def budget_of(value: Value, found: dict[int, str]) -> Budget:
         for leaf in history:
             size = 0.0 if isinstance(leaf._mag, float) or not leaf.is_leaf else parts.get(leaf._mag)
             if size:
-                shares.append(Share(_called(leaf, names), size, 100 * (size / u) ** 2))
+                shares.append(Share(called(leaf, names), size, 100 * (size / u) ** 2))
         shares.sort(key=lambda s: -s.percent)
-    missing = tuple(_called(v, names) for v in value.missing_uncertainty)
-    return Budget(tuple(shares), value.unit, missing)
+    missing = tuple(called(v, names) for v in value.missing_uncertainty)
+    uncertain = any(v.u for v in history if v.is_leaf)
+    return Budget(tuple(shares), value.unit, missing, bool(value.curvature), uncertain)
 
 
 def _percent(x: float) -> str:

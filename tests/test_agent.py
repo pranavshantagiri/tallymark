@@ -74,8 +74,10 @@ def test_numbers_the_document_does_not_support(session, value, unit, quote):
 
 def test_what_the_quote_does_not_say_is_noted(session):
     reply = session.cite(310.5, "thousand USD", "Payroll 310.5", "acme.txt")
-    assert "Note:" in reply and "thousands" in reply
-    assert "thousands" in make_page(session)
+    assert "Note:" in reply and "USD" in reply
+    assert "does not say there that this is in USD" in make_page(session)
+    with pytest.raises(tm.SourceError, match="thousands"):
+        session.cite(310.5, "USD", "Payroll 310.5", "acme.txt")
 
 
 def make_page(session):

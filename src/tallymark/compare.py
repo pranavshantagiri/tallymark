@@ -6,9 +6,10 @@ import random
 import statistics
 from dataclasses import dataclass
 
-from tallymark import units
+from tallymark.curve import repeat, rounding
 from tallymark.errors import TallymarkError
-from tallymark.value import Value, apply, walk
+from tallymark.names import from_caller, resolve
+from tallymark.value import Value, _spread, apply, walk
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,7 @@ class Agreement:
         u = self.difference.u or 0.0
         size = f"{abs(self.difference.magnitude) / u:.1f}" if u else "no"
         verdict = "They agree" if self.agrees else "They disagree"
-        detail = f"{size} standard uncertainties" if u else "and neither has an uncertainty"
+        detail = f"{size} standard uncertainties" if u else "with no uncertainty in it"
         return f"{verdict}: the difference is {self.difference.text}, {detail}"
 
     __repr__ = __str__
@@ -44,9 +45,7 @@ def agree(a: Value | float, b: Value | float, k: float = 2) -> Agreement:
     if not difference.u_complete:
         return Agreement(None, difference, k)
     u = difference.u or 0.0
-    # The last term forgives rounding when both numbers are exact.
-    size = max(abs(x.magnitude if isinstance(x, Value) else float(x)) for x in (a, b))
-    close = abs(difference.magnitude) <= k * u + 1e-12 * size
+    close = abs(difference.magnitude) <= k * u + 10 * rounding(walk(difference))[-1]
     return Agreement(close, difference, k)
 
 
@@ -60,12 +59,19 @@ class MonteCarlo:
     high: float
     unit: str
     draws: int
+    missing: tuple[str, ...]
+    labels: tuple[str, ...]
 
     def __str__(self) -> str:
-        return (
-            f"{self.mean:.4g} ± {self.u:.2g} {self.unit}".rstrip()
-            + f"  (95% of {self.draws} draws fell between {self.low:.4g} and {self.high:.4g})"
-        )
+        at_least = " at least" if self.missing else ""
+        lines = [
+            f"{self.mean:.4g} ±{at_least} {self.u:.2g} {self.unit}".rstrip()
+            + (f"  [{', '.join(self.labels)}]" if self.labels else ""),
+            f"95% of {self.draws} draws fell between {self.low:.4g} and {self.high:.4g}",
+        ]
+        if self.missing:
+            lines.append("Not varied, uncertainty not known: " + ", ".join(self.missing))
+        return "\n".join(lines)
 
     __repr__ = __str__
 
@@ -75,6 +81,10 @@ def monte_carlo(value: Value, draws: int = 5000, seed: int = 0) -> MonteCarlo:
 
     Useful when a formula is strongly curved, where the usual method can be badly wrong.
     """
+    from tallymark.show import called, labels
+
+    if not isinstance(value, Value):
+        raise TypeError("monte_carlo needs a tallymark value")
     if draws < 100:
         raise TallymarkError("use at least 100 draws")
     history = walk(value)
@@ -84,14 +94,20 @@ def monte_carlo(value: Value, draws: int = 5000, seed: int = 0) -> MonteCarlo:
                 f"can't repeat {step.call.formula}: its steps were not recorded because it "
                 "returned a plain number"
             )
+    if not any(_spread(v._mag) for v in history if v.is_leaf):
+        raise TallymarkError("there is nothing to vary: no input has a known uncertainty above 0")
     rng = random.Random(seed)
     results: list[float] = []
     for _ in range(draws):
-        now: dict[int, Value] = {}
-        for step in history:
-            now[id(step)] = _redo(step, now, rng)
-        results.append(now[id(value)].magnitude)
+        result = repeat(history, lambda v: rng.gauss(v.magnitude, _spread(v._mag)))[-1]
+        if result is None:
+            raise TallymarkError(
+                "some randomly varied inputs gave no answer, such as the square root of a "
+                "negative number. The uncertainty is too big for this formula"
+            )
+        results.append(result)
     results.sort()
+    names = resolve(history, from_caller(2))
     return MonteCarlo(
         statistics.fmean(results),
         statistics.stdev(results),
@@ -99,26 +115,6 @@ def monte_carlo(value: Value, draws: int = 5000, seed: int = 0) -> MonteCarlo:
         results[int(0.975 * draws)],
         value.unit,
         draws,
+        tuple(called(v, names) for v in value.missing_uncertainty),
+        tuple(labels(value)),
     )
-
-
-def _redo(step: Value, now: dict[int, Value], rng: random.Random) -> Value:
-    if step.is_leaf:
-        x = step.magnitude
-        if not isinstance(step._mag, float):
-            x = rng.gauss(x, step._mag.std_dev)
-        return Value(x, step._unit, "leaf")
-    inputs = tuple(now[id(x)] if isinstance(x, Value) else x for x in step.inputs)
-    if step.op == "formula":
-        assert isinstance(inputs[0], Value)
-        return inputs[0]
-    try:
-        # Units can't change between draws, so the result unit is known in advance.
-        result = apply(step.op, inputs, step._unit)
-    except TallymarkError as error:
-        raise TallymarkError(
-            f"some randomly varied inputs gave no answer ({error}). The uncertainty is too big "
-            "for this formula"
-        ) from None
-    assert result._unit == step._unit or units.is_offset(step._unit)
-    return result

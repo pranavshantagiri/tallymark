@@ -13,11 +13,12 @@ from tallymark import units
 from tallymark.errors import RecordError, TallymarkError
 from tallymark.formula import Argument, Call, Check, Choices, Limit, Range, judge
 from tallymark.names import resolve
-from tallymark.value import BASES, OPERATIONS, Value, _spread, apply, walk
+from tallymark.value import BASES, OPERATIONS, Value, _central, _spread, apply, walk
 
 FORMAT = "tallymark/1"
 MAX_NODES = 5_000
 MAX_TEXT = 10_000
+MAX_RESULTS = 100
 Json = dict[str, Any]
 
 
@@ -153,8 +154,8 @@ class Rebuilt:
                 raise RecordError("a step in the report is damaged")
             self.values.append(self._value(node))
         results = _get(record, "results", list)
-        if not results:
-            raise RecordError("the report has no results")
+        if not 0 < len(results) <= MAX_RESULTS or len(set(map(str, results))) != len(results):
+            raise RecordError(f"a report must have between 1 and {MAX_RESULTS} different results")
         self.results = tuple(self._at(i) for i in results)
         self.title = _text(record, "title") or ""
         self.author = _text(record, "author")
@@ -229,7 +230,7 @@ class Rebuilt:
         else:
             raise RecordError(f"{label} uses an unknown step, {op!r:.40}")
         result.name = name
-        self._compare(label, result, value, u, unit, stated, inputs)
+        self._compare(label, result, value, u, unit, stated)
         self.recomputed += op != "formula"
         return result
 
@@ -246,7 +247,7 @@ class Rebuilt:
             raise RecordError(f"{label} is damaged")
         checks = []
         for item in _get(data, "checks", list):
-            if not isinstance(item, dict) or item.get("input") not in arguments:
+            if not isinstance(item, dict) or _text(item, "input") not in arguments:
                 raise RecordError(f"a limit of {formula} is damaged")
             name = item["input"]
             try:
@@ -288,7 +289,6 @@ class Rebuilt:
         u: float | None,
         unit: Any,
         stated: bool,
-        inputs: tuple[Argument, ...],
     ) -> None:
         if result._unit != unit:
             self.problems.append(
@@ -296,20 +296,34 @@ class Rebuilt:
                 f"{result.unit or 'no unit'}"
             )
             return
-        # Subtracting nearly equal numbers leaves rounding dust the size of the inputs.
-        size = max((abs(x.magnitude) if isinstance(x, Value) else 0.0 for x in inputs), default=0)
+        dust = _dust(result)
         again_u = _spread(result._mag)
-        if not _near(result.magnitude, value, 1e-13 * size):
+        if not _near(result.magnitude, value, dust):
             self.problems.append(
                 f"{label} is recorded as {value:.10g} but works out as {result.magnitude:.10g}"
             )
-        elif not _near(again_u, u or 0.0, 1e-13 * size):
+        elif not _near(again_u, u or 0.0, dust if again_u < 1e-9 * abs(value) else 0.0):
             self.problems.append(
                 f"{label} has a recorded uncertainty of {u or 0:.6g} but it works out as "
                 f"{again_u:.6g}"
             )
         elif result.u_stated != stated:
             self.problems.append(f"{label} is wrong about whether its uncertainty is known")
+
+
+def _dust(result: Value) -> float:
+    """What rounding may leave behind in one step, in the unit of the result."""
+    if result.op in ("+", "-"):
+        sizes = []
+        for x in result.inputs:
+            if isinstance(x, Value):
+                same = x._unit.dimensionality == result._unit.dimensionality
+                offset = units.is_offset(x._unit) or units.is_offset(result._unit)
+                sizes.append(abs(_central(x._mag_in(result._unit)) if same and not offset else 0.0))
+            else:
+                sizes.append(abs(x))
+        return 1e-13 * max(sizes)
+    return 1e-13 if result.op in ("sin", "cos", "tan", "log", "log10") else 0.0
 
 
 def _near(a: float, b: float, dust: float) -> bool:

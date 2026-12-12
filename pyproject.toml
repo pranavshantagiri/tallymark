@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tallymark"
-version = "0.2.0"
+version = "0.3.0"
 description = "Numbers that keep their receipts: units, uncertainty, sources and validity limits."
 readme = "README.md"
 requires-python = ">=3.11"

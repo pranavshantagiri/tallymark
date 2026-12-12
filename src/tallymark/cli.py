@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 from tallymark.errors import TallymarkError
 
-NO_PROBLEM, PROBLEM_FOUND, UNREADABLE = 0, 1, 2
+NO_PROBLEM, PROBLEM_FOUND, UNREADABLE, NOT_ALL_CHECKED = 0, 1, 2, 3
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -23,8 +23,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     check = commands.add_parser(
         "verify",
         help="check a saved report",
-        description="Check a saved report. Exit code 0 means no problem was found, 1 means a "
-        "problem was found, and 2 means the file could not be read.",
+        description="Check a saved report. Exit code 0 means everything was checked and no problem "
+        "was found, 1 means a problem was found, 2 means it could not be read, and 3 means no "
+        "problem was found but something could not be checked.",
     )
     check.add_argument("report", help="the .html file")
     check.add_argument(
@@ -33,9 +34,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
         default=[],
         metavar="FILE",
         help="a source document to look quotes up in (repeatable)",
-    )
-    check.add_argument(
-        "--strict", action="store_true", help="also exit with 1 if anything was not checked"
     )
     text = commands.add_parser(
         "check-text",
@@ -69,9 +67,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         print(f"Can't check this: {error}", file=sys.stderr)
         return UNREADABLE
     print(result)
-    if result.problems or (options.strict and result.not_checked):
+    if result.problems:
         return PROBLEM_FOUND
-    return NO_PROBLEM
+    return NOT_ALL_CHECKED if result.not_checked else NO_PROBLEM
 
 
 def _serve(documents: str, output: str | None) -> int:

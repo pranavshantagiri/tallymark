@@ -8,11 +8,12 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from tallymark.curve import measure
 from tallymark.errors import TallymarkError
 from tallymark.formula import Check
 from tallymark.names import from_caller, resolve
-from tallymark.record import canonical, to_record
-from tallymark.show import budget_of, expression, labels, number_text
+from tallymark.record import MAX_RESULTS, MAX_TEXT, Rebuilt, canonical, to_record
+from tallymark.show import CURVED, budget_of, called, expression, labels, number_text
 from tallymark.value import Value, walk
 
 MAX_ROWS = 300
@@ -69,9 +70,40 @@ def make_report(
     for text in (title, author, notes):
         if text is not None and not isinstance(text, str):
             raise TypeError("title, author and notes must be text")
+        if text is not None and len(text) > MAX_TEXT:
+            raise TallymarkError(f"title, author and notes can have up to {MAX_TEXT} characters")
+    values = tuple({id(v): v for v in values}.values())
+    if len(values) > MAX_RESULTS:
+        raise TallymarkError(f"a report can have up to {MAX_RESULTS} results")
     record = to_record(values, found, title, author, notes)
+    html = _page_of(Rebuilt(record), record)
     names = resolve(walk(*values), found)
-    return Report(render(values, names, title, author, notes, canonical(record)), record)
+    measure(values)
+    if html != render(values, names, title, author, notes, canonical(record)):
+        raise TallymarkError("this calculation can't be saved in a form that can be checked")
+    return Report(html, record)
+
+
+def _page_of(rebuilt: Rebuilt, record: dict[str, Any]) -> str:
+    """Build the page from the saved data alone, exactly as verify will."""
+    if rebuilt.problems:
+        raise TallymarkError(
+            "this calculation can't be saved in a form that can be checked: " + rebuilt.problems[0]
+        )
+    return page_again(rebuilt, record)
+
+
+def page_again(rebuilt: Rebuilt, record: dict[str, Any]) -> str:
+    measure(rebuilt.results)
+    names = resolve(walk(*rebuilt.results), {})
+    return render(
+        rebuilt.results,
+        names,
+        rebuilt.title,
+        rebuilt.author,
+        rebuilt.notes,
+        canonical(record),
+    )
 
 
 # -- the page ---------------------------------------------------------------------------
@@ -144,7 +176,7 @@ def render(
             f'<div class="result">{escape(names.get(id(value), "Result"))}'
             f"<b>{escape(number_text(value))}</b>{tags}</div>"
         )
-    out += _things_to_check(history, names)
+    out += _things_to_check(history, names, values)
 
     steps = [v for v in history if not v.is_leaf and (id(v) in names or _among(v, values))]
     out += _table(
@@ -191,7 +223,7 @@ def render(
         "</body></html>",
         "",
     ]
-    return "\n".join(out)
+    return "\n".join(out).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _script_safe(data: str) -> str:
@@ -200,10 +232,9 @@ def _script_safe(data: str) -> str:
     return data
 
 
-def _things_to_check(history: list[Value], names: dict[int, str]) -> list[str]:
-    def called(v: Value) -> str:
-        return names.get(id(v)) or (v.call.formula if v.call else number_text(v))
-
+def _things_to_check(
+    history: list[Value], names: dict[int, str], results: tuple[Value, ...]
+) -> list[str]:
     notes: list[str] = []
     for v in history:
         if v.call:
@@ -211,22 +242,19 @@ def _things_to_check(history: list[Value], names: dict[int, str]) -> list[str]:
     for basis, what in (("estimated", "Guessed"), ("assumed", "Assumed")):
         chosen = [v for v in history if v.is_leaf and v.own_basis == basis]
         if chosen:
-            notes.append(f"{what}: {_listed([called(v) for v in chosen])}")
-    missing = [v for v in history if not v.u_stated and (v.is_leaf or v.call)]
+            notes.append(f"{what}: {_listed([called(v, names) for v in chosen])}")
+    missing = [v for v in history if not v.u_stated]
     if missing:
-        notes.append(f"Uncertainty not known: {_listed([called(v) for v in missing])}")
-    level = [v for v in history if not v.u_stated and not (v.is_leaf or v.call)]
-    if level:
-        notes.append(
-            "Uncertainty can't be worked out the usual way: "
-            + _listed([names.get(id(v)) or expression(v, names) for v in level])
-        )
+        notes.append(f"Uncertainty not known: {_listed([called(v, names) for v in missing])}")
+    curved = [v for v in results if v.curvature]
+    if curved:
+        notes.append(f"{_listed([names.get(id(v), 'Result') for v in curved])}: {CURVED}")
     no_source = [v for v in history if v.is_leaf and not v.source and v.own_basis != "exact"]
     if no_source:
-        notes.append(f"No source given: {_listed([called(v) for v in no_source])}")
+        notes.append(f"No source given: {_listed([called(v, names) for v in no_source])}")
     for v in history:
         for note in (v.evidence or {}).get("notes", ()):
-            notes.append(f"{called(v)}: {note}")
+            notes.append(f"{called(v, names)}: {note}")
     if not notes:
         return []
     items = "".join(f"<li>{escape(note)}</li>" for note in dict.fromkeys(notes))
