@@ -1,0 +1,31 @@
+NORTHWIND PUMPS INC.
+Annual report for the year ended 31 December 2025
+
+LETTER TO SHAREHOLDERS
+
+Revenue for 2025 was $51.4 million. We ended the year with 288 employees.
+In last year's report we gave 2024 revenue as $46.7 million. That figure included sales that were later reversed. The restated figure is in note 1 and is the one to use.
+
+NOTE 1. REVENUE BY SEGMENT
+In thousands of US dollars. Figures for earlier years are restated.
+
+Segment                2025        2024        2023        2022
+Industrial           17,906      21,040      21,881      18,337
+Consumer             20,928      13,192      11,581      15,742
+Services             12,571      11,187      13,038      11,050
+Total revenue        51,405      45,419      46,500      45,129
+
+NOTE 2. OPERATING COSTS
+In thousands of US dollars.
+
+Cost                             2025        2024        2023        2022
+Cost of goods sold             24,376      21,812      24,796      23,502
+Research and development        5,322       4,805       5,573       4,505
+Sales and marketing             6,924       6,278       6,138       5,789
+Administration                  3,546       2,976       3,188       2,887
+
+NOTE 3. EMPLOYEES
+Full-time employees at year end.
+
+                  2025        2024        2023        2022
+Employees          288         224         195         285

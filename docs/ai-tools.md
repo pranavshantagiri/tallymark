@@ -3,6 +3,9 @@
 An AI assistant can read a document and write a convincing number that is not in it. With
 tallymark connected, it has to give a receipt for each number, and you can check them.
 
+It did not make a model more accurate in [our one small test](../bench/RESULTS.md), where the model was
+already right every time. What you get is an answer you can check, at the cost of more time and tokens.
+
 ## Connect it
 
 Install the extra part, from the tallymark folder:

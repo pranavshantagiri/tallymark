@@ -1,0 +1,30 @@
+1. Northwind Pumps: total revenue in 2024, in million USD.
+2. Northwind Pumps: percentage change in total revenue from 2024 to 2025.
+3. Northwind Pumps: compound annual growth rate of total revenue from 2022 to 2025, in percent.
+4. Northwind Pumps: operating profit in 2025 (revenue minus all costs in note 2), in million USD.
+5. Northwind Pumps: operating margin in 2024 (operating profit divided by revenue), in percent.
+6. Northwind Pumps: revenue per employee in 2025, in thousand USD.
+7. Northwind Pumps: share of the Services segment in total revenue in 2022, in percent.
+8. Northwind Pumps: research and development as a percentage of revenue, averaged over the four years (the plain average of the four yearly percentages).
+9. Northwind Pumps: how much more did Consumer revenue change than Industrial revenue from 2022 to 2025, in million USD? (Consumer change minus Industrial change.)
+10. Northwind Pumps: if 2025 revenue had stayed the same but every cost in note 2 had been 3 percent lower, what would operating profit have been, in million USD?
+11. Calder Optics: total revenue in 2024, in million USD.
+12. Calder Optics: percentage change in total revenue from 2024 to 2025.
+13. Calder Optics: compound annual growth rate of total revenue from 2022 to 2025, in percent.
+14. Calder Optics: operating profit in 2025 (revenue minus all costs in note 2), in million USD.
+15. Calder Optics: operating margin in 2024 (operating profit divided by revenue), in percent.
+16. Calder Optics: revenue per employee in 2025, in thousand USD.
+17. Calder Optics: share of the Services segment in total revenue in 2022, in percent.
+18. Calder Optics: research and development as a percentage of revenue, averaged over the four years (the plain average of the four yearly percentages).
+19. Calder Optics: how much more did Consumer revenue change than Industrial revenue from 2022 to 2025, in million USD? (Consumer change minus Industrial change.)
+20. Calder Optics: if 2025 revenue had stayed the same but every cost in note 2 had been 3 percent lower, what would operating profit have been, in million USD?
+21. Tamarind Foods: total revenue in 2024, in million USD.
+22. Tamarind Foods: percentage change in total revenue from 2024 to 2025.
+23. Tamarind Foods: compound annual growth rate of total revenue from 2022 to 2025, in percent.
+24. Tamarind Foods: operating profit in 2025 (revenue minus all costs in note 2), in million USD.
+25. Tamarind Foods: operating margin in 2024 (operating profit divided by revenue), in percent.
+26. Tamarind Foods: revenue per employee in 2025, in thousand USD.
+27. Tamarind Foods: share of the Services segment in total revenue in 2022, in percent.
+28. Tamarind Foods: research and development as a percentage of revenue, averaged over the four years (the plain average of the four yearly percentages).
+29. Tamarind Foods: how much more did Consumer revenue change than Industrial revenue from 2022 to 2025, in million USD? (Consumer change minus Industrial change.)
+30. Tamarind Foods: if 2025 revenue had stayed the same but every cost in note 2 had been 3 percent lower, what would operating profit have been, in million USD?

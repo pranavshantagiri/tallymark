@@ -12,6 +12,7 @@ from tallymark.sources import FoundNumber, find_numbers, leading_unit
 from tallymark.value import Value, _central
 
 TAG = re.compile(r"\[(R\d{1,6})\]")
+LIST_MARKER = re.compile(r"^[ \t]*(\d{1,3})[.)](?=\s)", re.M)
 _REACH = 40
 MAX_TEXT = 200_000
 
@@ -46,7 +47,9 @@ def check_text(text: str, receipts: Mapping[str, Value]) -> TextCheck:
     """Compare each number followed by a tag such as ``[R3]`` with that receipt."""
     if len(text) > MAX_TEXT:
         raise ValueError(f"the text is longer than {MAX_TEXT} characters")
-    numbers = list(find_numbers(text))
+    # "3." at the start of a line numbers the line, it doesn't claim anything.
+    markers = {m.end(1) for m in LIST_MARKER.finditer(text)}
+    numbers = [n for n in find_numbers(text) if n.end not in markers]
     supported: list[str] = []
     wrong: list[str] = []
     bare: list[str] = []

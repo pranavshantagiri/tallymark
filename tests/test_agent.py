@@ -237,6 +237,13 @@ def test_units_in_text(text, ok):
     assert check_text(text, {"R1": tm.exact(5, "km")}).ok is ok
 
 
+def test_list_numbers_are_not_claims():
+    receipts = {"R1": tm.exact(5, "km")}
+    assert check_text("1. 5 km [R1]\n 2) 5 km [R1]\n", receipts).ok
+    assert not check_text("It was 12. 5 km [R1]", receipts).ok
+    assert not check_text("1.5 km [R1]", receipts).ok
+
+
 # 11: files
 
 
