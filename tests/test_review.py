@@ -376,3 +376,12 @@ def test_a_table_heading_does_not_affect_sentences(tmp_path):
     assert cite(tmp_path, text, 75, "USD", "The firm paid $75 for the sign")
     with pytest.raises(tm.SourceError, match="thousands"):
         cite(tmp_path, text, 1200, "USD", "Sales 1,200")
+
+
+def test_the_heading_can_state_the_currency(tmp_path):
+    text = "In thousands of US dollars.\n\nSales 1,200 1,100\n"
+    assert cite(tmp_path, text, 1200, "thousand USD", "Sales 1,200").evidence["notes"] == []
+    with pytest.raises(tm.SourceError, match="not EUR"):
+        cite(tmp_path, text, 1200, "thousand EUR", "Sales 1,200")
+    euros = "(€ in millions)\nSales 1,200\n"
+    assert cite(tmp_path, euros, 1200, "million EUR", "Sales 1,200").evidence["notes"] == []

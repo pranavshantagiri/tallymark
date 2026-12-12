@@ -65,6 +65,12 @@ _PERCENT = re.compile(r" ?%| ?per ?cent\b| ?percent\b", re.I)
 _WORD = re.compile(r"[ -]?([A-Za-z]+|[€£₹¥])")
 _SPREAD = re.compile(r" ?(?:±|\+/-|\+-) ?(\d+(?:\.\d+)?)")
 _UNIT = re.compile(r"[ -]?([A-Za-zµμΩ°][A-Za-zµμΩ°²³/·*^0-9-]*)(?: (?:per|/) ?([A-Za-z]+))?")
+_HEADING_MONEY = re.compile(
+    r"[$€£₹¥]|\b(?:dollar|euro|pound|rupee|yen|yuan)s?\b|\b(?:"
+    + "|".join(units.CURRENCIES)
+    + r")\b",
+    re.I,
+)
 _IN_SCALE = re.compile(
     r"\b(?:in|usd|us\$|\$|€|£|₹) ?(thousand|lakh|million|crore|billion|trillion)s?\b"
     r"|\((?:[^()]{0,20} )?(thousand|lakh|million|crore|billion)s(?: [^()]{0,40})?\)"
@@ -169,6 +175,7 @@ class FoundNumber:
     decimals: int
     spread: float | None = None
     table_scale: str | None = None  # the word in "figures in thousands", if it applies here
+    table_currencies: tuple[str, ...] = ()
     piece: bool = False  # possibly part of a longer number such as "1 234 567"
 
     def fits(
@@ -216,7 +223,11 @@ class FoundNumber:
         if self.currencies and not money:
             refuse("the document gives an amount of money")
             return None
-        if money and not self.currencies and self.scale is None and not self.percent:
+        if money and not self.currencies and self.table_currencies:
+            if money not in self.table_currencies:
+                refuse(f"figures there are in {' or '.join(self.table_currencies)}, not {money}")
+                return None
+        elif money and not self.currencies and self.scale is None and not self.percent:
             notes.append(f"the document does not say there that this is in {money}")
 
         if unit == units.parse("percent") and not self.percent:
@@ -368,8 +379,10 @@ class _Squashed:
             a, b = first + number.start, first + number.end
             if a < start or b > end:
                 continue
-            scale = self._table_scale(a) if self._ends_a_row(b) else None
-            number = replace(number, table_scale=scale, piece=self._piece(a, b))
+            scale, money = self._heading(a) if self._ends_a_row(b) else (None, ())
+            number = replace(
+                number, table_scale=scale, table_currencies=money, piece=self._piece(a, b)
+            )
             yield number
             longer = self._longer(a, b)
             if longer is not None:
@@ -382,14 +395,18 @@ class _Squashed:
         words = re.findall(r"[A-Za-z]{3,}", self.text[place:stop])
         return all(word in _MONEY for word in words)
 
-    def _table_scale(self, place: int) -> str | None:
-        """The multiple announced for this part of the document, as in "(in thousands)"."""
+    def _heading(self, place: int) -> tuple[str | None, tuple[str, ...]]:
+        """Multiple and currency announced for a table, as in "In thousands of US dollars"."""
         paragraph = bisect_right(self._blank, place)
         start = self._blank[paragraph - 3] if paragraph >= 3 else 0
-        found = None
+        scale: str | None = None
+        money: tuple[str, ...] = ()
         for m in _IN_SCALE.finditer(self.text, max(start, place - 4000), place):
-            found = (m[1] or m[2] or "thousand").lower()
-        return found
+            scale = (m[1] or m[2] or "thousand").lower()
+            stated = _HEADING_MONEY.search(self.text[m.start() : min(m.end() + 40, place)])
+            word = stated[0].lower().removesuffix("s") if stated else ""
+            money = _MONEY.get(word) or _MONEY.get(word.upper()) or ()
+        return scale, money
 
     def _piece(self, start: int, end: int) -> bool:
         return self._longer(start, end) is not None

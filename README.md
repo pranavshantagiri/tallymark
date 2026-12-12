@@ -130,13 +130,17 @@ shows `?` instead of pretending it is zero.
 - In a script, use `print(...)`. In a notebook, the last line of a cell shows itself.
 - It handles one number at a time, not arrays.
 - The ± comes from your inputs. It does not include errors in the formula itself.
-- The ± is approximate where a curve bends sharply. `tm.monte_carlo(x)` gives a second opinion.
+- Where a formula curves too sharply for the usual ±, you see `?` or "at least".
+  `tm.monte_carlo(x)` gives a better answer there.
 - It can't tell whether a source is right. It can only check that a quote is really there.
+- It reads quotes in English text and HTML files, not PDFs.
 
 ## Learn
 
 Four short notebooks in [lessons](lessons): a pendulum, a resistor, a pipe and a report.
-[SPEC.md](SPEC.md) defines exactly what everything means.
+[SPEC.md](SPEC.md) defines exactly what everything means. There is also a guide to
+[using it with an AI assistant](docs/ai-tools.md), including [what that does not
+prevent](docs/threats.md).
 
 ## How it compares
 
