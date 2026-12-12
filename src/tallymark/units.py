@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from typing import Any
 
@@ -20,6 +21,8 @@ for _name in CURRENCIES:
 
 PLAIN = ureg.Unit("")
 MAX_UNIT_LENGTH = 100
+MAX_POWER = 100
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
 
 
 @lru_cache(maxsize=1024)
@@ -27,6 +30,10 @@ def parse(text: str) -> pint.Unit:
     """Turn unit text into a unit, with a readable error."""
     if len(text) > MAX_UNIT_LENGTH:
         raise UnitError(f"unit text is longer than {MAX_UNIT_LENGTH} characters")
+    if not _numbers_are_powers(text):
+        raise UnitError(
+            f"can't read the unit {text!r}. Numbers may only be powers, as in 'm^2' or 'm^0.5'"
+        )
     try:
         unit = ureg.parse_units(text.strip())
         str(unit.dimensionality)
@@ -36,6 +43,19 @@ def parse(text: str) -> pint.Unit:
             f"can't read the unit {text!r}. Examples that work: 'm', 'm/s^2', 'kW*h', "
             "'degC', 'percent', 'million USD'"
         ) from error
+
+
+def _numbers_are_powers(text: str) -> bool:
+    """Refuse things like 9**9**9**9, which would keep the parser busy forever."""
+    for found in _NUMBER.finditer(text):
+        before = text[: found.start()].rstrip(" (+-")
+        after = text[found.end() :].lstrip(" )")
+        if before.endswith(("**", "^")):
+            if float(found[0]) > MAX_POWER or after.startswith(("**", "^")):
+                return False
+        elif float(found[0]) != 1:
+            return False
+    return True
 
 
 @lru_cache(maxsize=1024)

@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from numbers import Real
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import pint
-from uncertainties import ufloat, umath
+from uncertainties import Variable, ufloat, umath
 
 from tallymark import units
 from tallymark.errors import TallymarkError, UnitError
@@ -83,7 +84,7 @@ class Value:
         """Standard uncertainty in this value's unit, or None if nothing is known."""
         if isinstance(self._mag, float):
             return None if self.missing_uncertainty else 0.0
-        return float(self._mag.std_dev)
+        return _spread(self._mag)
 
     @property
     def is_leaf(self) -> bool:
@@ -316,9 +317,7 @@ def apply(op: str, inputs: tuple[Any, ...], unit: pint.Unit | None = None) -> Va
     try:
         mag, result_unit = _RULES[op](*args)
     except ZeroDivisionError:
-        raise TallymarkError(
-            f"can't work out {_describe(op, args)}: division by zero"
-        ) from None
+        raise TallymarkError(f"can't work out {_describe(op, args)}: division by zero") from None
     except OverflowError:
         raise TallymarkError(f"{_describe(op, args)} is too large to represent") from None
     except pint.OffsetUnitCalculusError:
@@ -486,6 +485,15 @@ def _central(mag: Any) -> float:
     return mag if isinstance(mag, float) else float(mag.nominal_value)
 
 
+def _spread(mag: Any) -> float:
+    """Standard uncertainty. Written out because squaring very small numbers gives zero."""
+    if isinstance(mag, float):
+        return 0.0
+    if isinstance(mag, Variable):
+        return float(mag.std_dev)
+    return math.hypot(*mag.error_components().values())
+
+
 def _number(x: Any) -> float:
     if isinstance(x, Real) and not isinstance(x, bool):
         number = float(x)
@@ -508,7 +516,7 @@ def _finite(mag: Any, op: str, args: tuple[Arg, ...] = ()) -> Any:
     if not math.isfinite(_central(mag)):
         raise TallymarkError(f"{_describe(op, args)} is too large to represent")
     # Only these can have an infinite slope, and checking costs time.
-    if op in _STEEP and not isinstance(mag, float) and not math.isfinite(mag.std_dev):
+    if op in _STEEP and not isinstance(mag, float) and not math.isfinite(_spread(mag)):
         raise TallymarkError(
             f"the uncertainty of {_describe(op, args)} can't be worked out: the curve is "
             "vertical there"
@@ -528,9 +536,9 @@ def _is_flat(op: str, args: tuple[Arg, ...], mag: Any) -> bool:
     elif op not in _CURVED or (op == "**" and _central(_mag(args[1])) == 0):
         return False
     uncertain = all if op == "*" else any
-    if not uncertain(not isinstance(_mag(a), float) and _mag(a).std_dev > 0 for a in args):
+    if not uncertain(_spread(_mag(a)) > 0 for a in args):
         return False
-    return isinstance(mag, float) or mag.std_dev == 0
+    return _spread(mag) == 0
 
 
 def _mag(arg: Arg) -> Any:
@@ -616,12 +624,26 @@ def cited(
     u: Number | None = None,
     *,
     source: str,
+    quote: str | None = None,
+    document: str | Path | None = None,
     name: str | None = None,
 ) -> Value:
-    """A number taken from a document, a label or another person. The source is required."""
+    """A number taken from a document, a label or another person. The source is required.
+
+    Give ``quote`` and ``document`` (a text or HTML file) to have the number looked up. It is an
+    error if the quote is not there or says something else.
+    """
     if not isinstance(source, str) or not source.strip():
         raise TallymarkError("a cited value needs a source: where did you read it?")
-    return make("cited", value, unit, u, source=source, name=name)
+    if (quote is None) != (document is None):
+        raise TallymarkError("give both quote and document, or neither")
+    found = make("cited", value, unit, u, source=source, name=name)
+    if quote is not None and document is not None:
+        from tallymark.sources import match, read_document
+
+        text = read_document(document)
+        found.evidence = match(quote, found.magnitude, found._unit, text).as_data()
+    return found
 
 
 def assumed(
