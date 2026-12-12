@@ -16,6 +16,7 @@ from tallymark.errors import (
     UnitError,
 )
 from tallymark.formula import model
+from tallymark.report import report
 from tallymark.show import budget, explain
 from tallymark.value import (
     Value,
@@ -37,8 +38,9 @@ from tallymark.value import (
     sqrt,
     tan,
 )
+from tallymark.verify import verify
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "OutOfRangeError",
@@ -66,7 +68,9 @@ __all__ = [
     "model",
     "monte_carlo",
     "pi",
+    "report",
     "sin",
     "sqrt",
     "tan",
+    "verify",
 ]

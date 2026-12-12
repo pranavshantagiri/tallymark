@@ -12,9 +12,7 @@ import tallymark as tm
 MAKERS = [tm.measured, tm.assumed, tm.estimated]
 
 
-def close(
-    value: tm.Value, number: float, u: float | None = None, unit: str | None = None
-) -> bool:
+def close(value: tm.Value, number: float, u: float | None = None, unit: str | None = None) -> bool:
     ok = value.magnitude == pytest.approx(number, rel=1e-9, abs=1e-12)
     if u is not None:
         ok = ok and value.u == pytest.approx(u, rel=1e-6, abs=1e-12)
@@ -294,9 +292,7 @@ def test_percent_behaves_like_a_number():
 
 
 def test_money():
-    assert close(
-        tm.exact(3, "million USD") + tm.exact(500, "thousand USD"), 3.5, 0, "million USD"
-    )
+    assert close(tm.exact(3, "million USD") + tm.exact(500, "thousand USD"), 3.5, 0, "million USD")
     with pytest.raises(tm.UnitError):
         tm.exact(1, "USD") + tm.exact(1, "EUR")
 

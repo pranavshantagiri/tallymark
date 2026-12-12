@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from html import escape
 from typing import TypeVar
 
+from uncertainties import ufloat
+
 from tallymark.names import from_caller, resolve
 from tallymark.value import Value, walk
 
@@ -37,7 +39,7 @@ def number_text(value: Value) -> str:
         number = plain_number(value.magnitude, typed=value.is_leaf)
         return f"{number} ± ?{unit}" if not value.u_complete else f"{number}{unit}"
     spread = " ± " if value.u_complete else " ± at least "
-    return f"{value._mag:.2uP}".replace("±", spread) + unit
+    return f"{ufloat(value.magnitude, u):.2uP}".replace("±", spread) + unit
 
 
 def labels(value: Value) -> list[str]:
@@ -84,10 +86,11 @@ def expression(value: Value, names: dict[int, str], depth: int = 0) -> str:
 
     if value.op == "formula":
         assert value.call is not None
-        given = ", ".join(
-            f"{k}={part(v, 0) if isinstance(v, Value | float) else repr(v)}"
+        shown = {
+            k: part(v, 0) if isinstance(v, Value | float) else repr(v)
             for k, v in value.call.arguments.items()
-        )
+        }
+        given = ", ".join(k if k == text else f"{k}={text}" for k, text in shown.items())
         return f"{value.call.formula}({given})"
     if value.op == "to":
         return f"{part(value.inputs[0], 5)} in {value.unit or 'plain numbers'}"
@@ -175,8 +178,7 @@ def explain_text(value: Value, found: dict[int, str]) -> str:
         lines.append(f"Uncertainty not known for: {listed}")
     if level:
         listed = ", ".join(
-            expression(v, {k: n for k, n in names.items() if k != id(v)})
-            for v in level[:_MAX_ROWS]
+            expression(v, {k: n for k, n in names.items() if k != id(v)}) for v in level[:_MAX_ROWS]
         )
         lines.append(f"The curve is level here, so try tm.monte_carlo: {listed}")
     if value.warnings:
@@ -215,6 +217,10 @@ class Share:
     contribution: float
     percent: float
 
+    @property
+    def percent_text(self) -> str:
+        return _percent(self.percent)
+
 
 @dataclass(frozen=True)
 class Budget:
@@ -231,7 +237,7 @@ class Budget:
         lines = ["Where the uncertainty comes from"] if self.shares else []
         for s in self.shares:
             amount = f"± {s.contribution:.2g} {self.unit}".rstrip()
-            lines.append(f"  {s.name:<{width}}  {_percent(s.percent):>6}  {amount}")
+            lines.append(f"  {s.name:<{width}}  {s.percent_text:>6}  {amount}")
         if self.missing:
             lines.append("Can't be ranked, uncertainty not known: " + ", ".join(self.missing))
         return "\n".join(lines)
@@ -259,11 +265,7 @@ def budget_of(value: Value, found: dict[int, str]) -> Budget:
     if u:
         parts = value._mag.error_components()
         for leaf in history:
-            size = (
-                0.0
-                if isinstance(leaf._mag, float) or not leaf.is_leaf
-                else parts.get(leaf._mag)
-            )
+            size = 0.0 if isinstance(leaf._mag, float) or not leaf.is_leaf else parts.get(leaf._mag)
             if size:
                 shares.append(Share(_called(leaf, names), size, 100 * (size / u) ** 2))
         shares.sort(key=lambda s: -s.percent)

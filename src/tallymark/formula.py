@@ -13,7 +13,7 @@ import pint
 
 from tallymark import units
 from tallymark.errors import OutOfRangeError, TallymarkError, UnitError
-from tallymark.value import Value, _central, _number
+from tallymark.value import Value, _central, _number, _spread
 
 F = TypeVar("F", bound=Callable[..., Any])
 VERDICTS = ("inside", "borderline", "outside", "unknown")
@@ -121,8 +121,7 @@ def model(
             bound = signature.bind(*args, **kwargs)
             bound.apply_defaults()
             checks = tuple(
-                judge(name, limit, bound.arguments[name])
-                for name, limit in (limits or {}).items()
+                judge(name, limit, bound.arguments[name]) for name, limit in (limits or {}).items()
             )
             if strict:
                 for check in checks:
@@ -177,9 +176,7 @@ def _wrap(
     )
 
 
-def _arguments(
-    bound: inspect.BoundArguments, signature: inspect.Signature
-) -> dict[str, Argument]:
+def _arguments(bound: inspect.BoundArguments, signature: inspect.Signature) -> dict[str, Argument]:
     flat: dict[str, Any] = {}
     for name, value in bound.arguments.items():
         kind = signature.parameters[name].kind
@@ -271,7 +268,7 @@ def _position(name: str, limit: Range, argument: Any) -> tuple[float, float]:
         raise UnitError(
             f"{name} is in {argument.unit or 'no unit'}, but its limits have {wanted}"
         ) from None
-    return _central(mag), 0.0 if isinstance(mag, float) else float(mag.std_dev)
+    return _central(mag), _spread(mag)
 
 
 def _within(limit: Range, x: float) -> bool:

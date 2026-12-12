@@ -44,13 +44,11 @@ def test_every_public_name_is_documented():
             assert thing.__doc__, name
 
 
-@pytest.mark.parametrize(
-    "path", sorted((ROOT / "lessons").glob("*.ipynb")), ids=lambda p: p.stem
-)
-def test_lessons_still_give_the_saved_output(path):
+@pytest.mark.parametrize("path", sorted((ROOT / "lessons").glob("*.ipynb")), ids=lambda p: p.stem)
+def test_lessons_still_give_the_saved_output(path, tmp_path):
     saved = nbformat.read(path, as_version=4)
     fresh = nbformat.read(path, as_version=4)
-    NotebookClient(fresh, timeout=120, resources={"metadata": {"path": str(ROOT)}}).execute()
+    NotebookClient(fresh, timeout=120, resources={"metadata": {"path": str(tmp_path)}}).execute()
 
     def texts(notebook):
         return [
@@ -61,3 +59,11 @@ def test_lessons_still_give_the_saved_output(path):
 
     assert texts(saved), "the notebook was saved without output"
     assert texts(fresh) == texts(saved)
+
+
+def test_the_report_example_in_the_readme(tmp_path):
+    L = tm.measured(1.200, "m", 0.002, source="ruler, bench 3")
+    T = tm.measured(2.20, "s", 0.05, source="stopwatch")
+    path = tm.report(4 * tm.pi**2 * L / T**2).save(tmp_path / "pendulum.html")
+    shown = README.split("$ tallymark verify pendulum.html\n")[1].split("```")[0]
+    assert str(tm.verify(path)).startswith(shown)
