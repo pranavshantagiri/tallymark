@@ -452,9 +452,11 @@ def _divide(a: Arg, b: Arg) -> Outcome:
 
 
 def _power(a: Arg, b: Arg) -> Outcome:
-    if _central(_mag(b)) == 0 and _spread(_mag(b)) == 0:
-        return _check_power(_mag(a), 0.0), units.PLAIN
+    if not isinstance(b, Value) and b == 0:
+        return _check_power(_mag(a), 0.0), units.PLAIN  # x**0 is 1, with no unit
     if isinstance(b, Value):
+        if b._mag == 0 and b._unit.dimensionless:
+            return _check_power(_mag(a), 0.0), units.PLAIN
         if not b._unit.dimensionless:
             raise UnitError(f"a power must be a plain number, not {_unit_name(b._unit)}")
         exponent = b._mag_in(units.PLAIN)
@@ -467,7 +469,7 @@ def _power(a: Arg, b: Arg) -> Outcome:
                 f"can't raise a value in {_unit_name(unit)} to an uncertain power: the result "
                 "would have no definite unit"
             )
-        unit, factor = units._tidy(unit**exponent)
+        unit, factor = units.power(unit, exponent)
         return _check_power(base, exponent) * factor, unit
     return _check_power(base, exponent), unit
 

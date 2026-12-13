@@ -87,6 +87,11 @@ def divide(a: pint.Unit, b: pint.Unit) -> tuple[pint.Unit, float]:
     return _tidy(a / b)
 
 
+@lru_cache(maxsize=1024)
+def power(unit: pint.Unit, exponent: float) -> tuple[pint.Unit, float]:
+    return _tidy(unit**exponent)
+
+
 def _tidy(unit: Any) -> tuple[pint.Unit, float]:
     """Collapse leftovers such as m/mm into a plain factor, and drop m to the power 0."""
     if any(power == 0 for power in dict(unit._units).values()):
