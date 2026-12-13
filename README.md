@@ -19,8 +19,8 @@ print(4 * tm.pi**2 * L / T**2)
 
 That is gravity, measured with a string. The unit and the ± were worked out for you.
 
-> **Status:** version 0.3.0, not released yet. 526 tests pass and two independent reviews are
-> closed, but no one outside the project has tried it. See [PROGRESS.md](PROGRESS.md) for what
+> **Status:** version 0.3.0, early. 527 tests pass and two independent reviews are closed, but no
+> one outside the project has tried it yet. Not on PyPI. See [PROGRESS.md](PROGRESS.md) for what
 > has been measured and what is missing.
 
 ## What it does
@@ -52,16 +52,20 @@ Then it can hand all of that to someone else as one web page they can check.
 
 ## Install
 
-You need Python 3.11 or newer. tallymark is not on PyPI yet. Until it is, download or copy this
-folder and install it from there:
+You need Python 3.11 or newer. tallymark is not on PyPI yet. Install it straight from GitHub:
 
 ```text
-cd tallymark
-pip install .
+pip install "git+https://github.com/pranavshantagiri/tallymark.git"
 ```
 
-For the AI assistant tools, use `pip install ".[agent]"` instead. Step-by-step instructions for
-everything are in [GUIDE.md](GUIDE.md).
+With the tools for AI assistants:
+
+```text
+pip install "tallymark[agent] @ git+https://github.com/pranavshantagiri/tallymark.git"
+```
+
+No git? Use the green **Code** button, choose **Download ZIP**, unzip it, and run `pip install .`
+inside the folder. Step-by-step instructions for everything are in [GUIDE.md](GUIDE.md).
 
 ## What you can ask a number
 

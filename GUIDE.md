@@ -19,10 +19,17 @@ example on this page is run as a test, so the output shown is what you will get.
 
 You need Python 3.11 or newer. Check with `python --version`.
 
-tallymark is not on PyPI yet. Until it is, install it from a copy of this folder:
+tallymark is not on PyPI yet. Install it straight from GitHub:
 
 ```text
-cd tallymark
+pip install "git+https://github.com/pranavshantagiri/tallymark.git"
+```
+
+That needs [git](https://git-scm.com/downloads). Without git, download the code with the green
+**Code** button on the GitHub page, choose **Download ZIP**, unzip it, and run this inside the
+folder:
+
+```text
 pip install .
 ```
 
@@ -35,8 +42,10 @@ pip install tallymark-0.3.0-py3-none-any.whl
 For the AI assistant tools, add the extra part:
 
 ```text
-pip install ".[agent]"
+pip install "tallymark[agent] @ git+https://github.com/pranavshantagiri/tallymark.git"
 ```
+
+From a downloaded folder, that is `pip install ".[agent]"`.
 
 To check that it worked:
 

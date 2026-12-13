@@ -17,6 +17,12 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 
+[project.urls]
+Homepage = "https://github.com/pranavshantagiri/tallymark"
+Documentation = "https://github.com/pranavshantagiri/tallymark/blob/main/GUIDE.md"
+Issues = "https://github.com/pranavshantagiri/tallymark/issues"
+Changelog = "https://github.com/pranavshantagiri/tallymark/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 agent = ["mcp>=2"]
 dev = ["pytest", "hypothesis", "GTC", "numpy", "ruff", "mypy", "nbformat", "nbclient", "ipykernel", "build"]
