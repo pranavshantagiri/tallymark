@@ -19,13 +19,49 @@ print(4 * tm.pi**2 * L / T**2)
 
 That is gravity, measured with a string. The unit and the ± were worked out for you.
 
+> **Status:** version 0.3.0, not released yet. 526 tests pass and two independent reviews are
+> closed, but no one outside the project has tried it. See [PROGRESS.md](PROGRESS.md) for what
+> has been measured and what is missing.
+
+## What it does
+
+Every number keeps:
+
+- its **unit**, so metres and feet are converted rather than mixed up, and adding kilograms
+  to metres is an error;
+- its **uncertainty**, carried through the arithmetic, with shared inputs handled correctly;
+- **how you know it**: measured, cited, assumed or estimated. A result is only as sure as its
+  weakest input;
+- **where it came from**: the source, and for a quote, the document and line;
+- **its history**, every step from the inputs to the result;
+- **the limits of its formulas**. A formula used outside its range marks the result, and
+  everything worked out from it, as extrapolated.
+
+Then it can hand all of that to someone else as one web page they can check.
+
+## Who it is for
+
+| You are | You use it to |
+| --- | --- |
+| A student in a lab course | get the ± right, see which measurement to improve, and hand in a report that shows its working |
+| A teacher | show where uncertainty comes from, step by step, in a notebook |
+| An engineer | keep design numbers tied to their sources, and notice when a formula is used outside its range |
+| An analyst | trace each figure in a report back to the line of the filing it came from |
+| Someone using an AI assistant | make it give a checkable quote for every number, and list the ones it made up |
+| A reviewer | check a calculation someone sent you, without running their code |
+
 ## Install
 
-Python 3.11 or newer. tallymark is not on PyPI yet, so install it from this folder:
+You need Python 3.11 or newer. tallymark is not on PyPI yet. Until it is, download or copy this
+folder and install it from there:
 
 ```text
+cd tallymark
 pip install .
 ```
+
+For the AI assistant tools, use `pip install ".[agent]"` instead. Step-by-step instructions for
+everything are in [GUIDE.md](GUIDE.md).
 
 ## What you can ask a number
 
@@ -137,8 +173,13 @@ shows `?` instead of pretending it is zero.
 
 ## Learn
 
-Four short notebooks in [lessons](lessons): a pendulum, a resistor, a pipe and a report.
-[SPEC.md](SPEC.md) defines exactly what everything means. There is also a guide to
+- [GUIDE.md](GUIDE.md): how to use it, from installing to checking a report, with a table of what
+  to do when something looks wrong.
+- Four short notebooks in [lessons](lessons): a pendulum, a resistor, a pipe and a report.
+- [SPEC.md](SPEC.md): exactly what everything means.
+- [PROGRESS.md](PROGRESS.md): what has been built and measured so far, and what is next.
+
+There is also a guide to
 [using it with an AI assistant](docs/ai-tools.md), including [what that does not
 prevent](docs/threats.md).
 
