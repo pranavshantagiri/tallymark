@@ -10,7 +10,7 @@ the work goes on. The newest entry in the [log](#log) is at the top.
 | | |
 | --- | --- |
 | Version | 0.3.0, on one computer only. Not on GitHub or PyPI yet |
-| Tests | 526, all passing |
+| Tests | 527, all passing |
 | Code | about 4,400 lines in `src`, 2,500 lines of tests |
 | Lessons | 4 notebooks, run as tests |
 | Reviews | 2 independent reviews, every finding fixed and kept as a test |
@@ -23,7 +23,7 @@ The full plan has 40 tasks in 7 phases. Each phase ends with a review.
 | Phase | What | Status |
 | --- | --- | --- |
 | 0. Decide | Name, licence, spec, API on paper, foundations tested | Done |
-| 1. Values that remember | Units, uncertainty, basis, history, `explain`, `budget`, notebook display | Done. Notebook display checked in a browser only, not yet in JupyterLab or VS Code |
+| 1. Values that remember | Units, uncertainty, basis, history, `explain`, `budget`, notebook display | Done. Checked in JupyterLab, light and dark. Not yet seen in VS Code |
 | 2. Formulas that know their limits | `@tm.model`, limits that stick, three lessons, README | Done. The lesson sources still need reading by a person |
 | Gate A. Can people use it? | Five people try it without help | **Not done.** Needs real people |
 | 3. First release, 0.1 | Package, clean install, publish | Package builds and installs cleanly. **Not published** |
@@ -143,12 +143,20 @@ Nobody but the author has looked at the round 2 fixes yet.
 1. **Gate A.** Five people try it from the README alone, two of them students and two who already
    do checked calculations. Their notes decide what comes next.
 2. Read the sources behind the lesson formulas (Blasius range, pendulum angle).
-3. Look at the lessons in JupyterLab and VS Code, in light and dark themes.
+3. Look at the lessons in VS Code. JupyterLab is done.
 4. A third review of the round 2 fixes.
 5. Publish: GitHub repository and PyPI.
 6. Phase 6, whichever direction the users ask for.
 
 ## Log
+
+### 13 December 2026, JupyterLab check
+
+- Opened all four lessons in JupyterLab 4.6, in the light and the dark theme. Both are readable.
+- Found and fixed a fault: in a notebook, the folded details under a result said "(no name)" and
+  "result" instead of the variable names, because the notebook shows values from inside its own
+  code. Names are now taken from the notebook's variables. A test runs a real notebook to check.
+- Lesson outputs saved again with the names.
 
 ### 13 December 2026, later
 
