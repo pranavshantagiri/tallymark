@@ -196,8 +196,8 @@ def measure(roots: tuple[Value, ...], everything: bool = False) -> None:
             for a, b in zip(ahead, behind, strict=True)
             if not (math.isnan(a[i]) or math.isnan(b[i]))
         ]
-        actual = statistics.pstdev(answers) if answers else 0.0
-        along = statistics.pstdev(slopes) if slopes else 0.0
+        actual = _spread_of(answers) if answers else 0.0
+        along = _spread_of(slopes) if slopes else 0.0
         no_answer = len(answers) < POINTS or len(slopes) < POINTS
         if no_answer:
             step._curvature = max(actual, along, abs(step.magnitude), 1e-300)
@@ -229,6 +229,16 @@ def _near_zero(history: list[Value]) -> set[int]:
         if depends:
             found.add(id(step))
     return found
+
+
+def _spread_of(numbers: list[float]) -> float:
+    """Population standard deviation in plain floats. statistics.pstdev is exact, and slow."""
+    size = max(map(abs, numbers))
+    if not size:
+        return 0.0
+    scaled = [x / size for x in numbers]  # so that squaring huge numbers can't overflow
+    mean = math.fsum(scaled) / len(scaled)
+    return size * math.sqrt(math.fsum((x - mean) ** 2 for x in scaled) / len(scaled))
 
 
 def _last(history: list[Value], value: Value) -> int:
