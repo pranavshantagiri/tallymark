@@ -8,7 +8,7 @@ from typing import TypeVar
 
 from uncertainties import ufloat
 
-from tallymark.names import from_caller, resolve
+from tallymark.names import from_caller, from_notebook, resolve
 from tallymark.value import Value, walk
 
 _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -302,7 +302,7 @@ def value_html(value: Value) -> str:
         f'font-size:.8em;opacity:.8">{escape(label)}</span>'
         for label in labels(value)
     )
-    details = escape(explain_text(value, {}))
+    details = escape(explain_text(value, from_notebook()))
     return (
         f'<details><summary style="cursor:pointer"><b>{escape(number_text(value))}</b>{tags}'
         f'</summary><pre style="white-space:pre-wrap">{details}</pre></details>'

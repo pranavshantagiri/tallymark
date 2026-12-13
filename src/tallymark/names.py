@@ -26,6 +26,24 @@ def from_caller(depth: int) -> dict[int, str]:
     return found
 
 
+def from_notebook() -> dict[int, str]:
+    """Names of the values in a running notebook.
+
+    A notebook shows a value from inside its own code, so the caller's frame is not the user's.
+    """
+    shell = sys.modules.get("IPython")
+    get = getattr(shell, "get_ipython", None)
+    session = get() if get else None
+    scope = getattr(session, "user_ns", None)
+    if not isinstance(scope, dict):
+        return {}
+    return {
+        id(thing): name
+        for name, thing in list(scope.items())
+        if isinstance(thing, Value) and name.isidentifier() and name[0] != "_"
+    }
+
+
 def resolve(values: Iterable[Value], found: dict[int, str]) -> dict[int, str]:
     """One name per value where there is one, without using a name twice."""
     values = list(values)

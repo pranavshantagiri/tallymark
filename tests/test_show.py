@@ -120,3 +120,21 @@ def test_explain_and_budget_reject_plain_numbers():
     for f in (tm.explain, tm.budget):
         with pytest.raises(TypeError, match="tm.measured"):
             f(5)
+
+
+def test_notebook_details_use_the_notebook_names(tmp_path):
+    import nbformat
+    from nbclient import NotebookClient
+
+    code = (
+        "import tallymark as tm\n"
+        'L = tm.measured(1.2, "m", 0.002)\n'
+        'T = tm.measured(2.2, "s", 0.05)\n'
+        "g = 4 * tm.pi**2 * L / T**2\n"
+        "g"
+    )
+    notebook = nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(code)])
+    NotebookClient(notebook, timeout=120, resources={"metadata": {"path": str(tmp_path)}}).execute()
+    html = notebook.cells[0].outputs[0]["data"]["text/html"]
+    assert "g = 4 × π² × L / T²" in html
+    assert "(no name)" not in html
