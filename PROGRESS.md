@@ -24,7 +24,7 @@ The full plan has 40 tasks in 7 phases. Each phase ends with a review.
 | --- | --- | --- |
 | 0. Decide | Name, licence, spec, API on paper, foundations tested | Done |
 | 1. Values that remember | Units, uncertainty, basis, history, `explain`, `budget`, notebook display | Done. Checked in JupyterLab, light and dark. Not yet seen in VS Code |
-| 2. Formulas that know their limits | `@tm.model`, limits that stick, three lessons, README | Done. The lesson sources still need reading by a person |
+| 2. Formulas that know their limits | `@tm.model`, limits that stick, three lessons, README | Done. Both outside sources read and confirmed (see the log) |
 | Gate A. Can people use it? | Five people try it without help | **Not done.** Needs real people |
 | 3. First release, 0.1 | Package, clean install, publish | Package builds and installs cleanly. **Not published** |
 | 4. Reports you can hand over, 0.2 | HTML report, `tallymark verify`, attack tests, report lesson | Done |
@@ -142,13 +142,25 @@ Nobody but the author has looked at the round 2 fixes yet.
 
 1. **Gate A.** Five people try it from the README alone, two of them students and two who already
    do checked calculations. Their notes decide what comes next.
-2. Read the sources behind the lesson formulas (Blasius range, pendulum angle).
-3. Look at the lessons in VS Code. JupyterLab is done.
-4. A third review of the round 2 fixes.
-5. Publish: GitHub repository and PyPI.
-6. Phase 6, whichever direction the users ask for.
+2. Look at the lessons in VS Code. JupyterLab is done.
+3. A third review of the round 2 fixes.
+4. Publish: GitHub repository and PyPI.
+5. Phase 6, whichever direction the users ask for.
 
 ## Log
+
+### 13 December 2026, lesson sources
+
+The two facts the lessons take from outside sources were read in the sources themselves, not in
+search summaries:
+
+| Lesson | Claim | Where it is |
+| --- | --- | --- |
+| 1, pendulum | The small-swing formula holds up to about 20 degrees | D. A. Russell, Penn State, [Oscillation of a "Simple" Pendulum](https://www.acs.psu.edu/drussell/Demos/Pendulum/Pendulum.html): "valid for initial angular displacements of about 20° or less" |
+| 3, pipe | Blasius holds for Reynolds numbers 4000 to 100,000 | C. Wassgren, Purdue ME 30800 notes, [Pipe Flows](https://engineering.purdue.edu/~wassgren/teaching/ME30800/NotesAndReading/PipeFlows_Losses_Reading.pdf), eq. 11.30, page 1036 |
+
+The same Purdue notes give laminar flow below 2300 and a transitional range from about 2300 to
+4000, as lesson 3 says. Lesson 3 now cites the equation number.
 
 ### 13 December 2026, JupyterLab check
 
