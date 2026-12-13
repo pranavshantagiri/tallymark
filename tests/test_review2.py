@@ -3,10 +3,12 @@
 import math
 import random
 import time
+from pathlib import Path
 
 import pytest
 
 import tallymark as tm
+from tallymark.agent import Session, check_text
 
 m = tm.measured
 
@@ -239,3 +241,108 @@ def test_web_pages_with_tags_left_open(tmp_path):
     start = time.perf_counter()
     assert cite(tmp_path, page, 48, "", "It has 48 people", name="p.html").evidence
     assert time.perf_counter() - start < 5
+
+
+# -- tools for ai assistants ------------------------------------------------------------
+
+
+@pytest.fixture
+def session(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.txt").write_text("Revenue was $100 million.", encoding="utf-8")
+    session = Session(tmp_path / "docs", tmp_path / "out")
+    session.cite(100, "million USD", "Revenue was $100 million", "a.txt", "revenue")
+    return session
+
+
+@pytest.mark.parametrize(
+    "calculation",
+    [
+        "R1*(4*10+2)/100",
+        "R1/5*(4*10+2)",
+        "R1*42/100",
+        "R1*(1+2/100)",
+        "R1*2**5",
+        "R1*365",
+        "R1*2*3*7",
+        "R1*6*7/10/10",
+        "6*(R1*7)/100",
+    ],
+)
+def test_numbers_built_from_small_ones_count_as_guesses(session, calculation):
+    assert "(estimated)" in session.compute(calculation)
+
+
+@pytest.mark.parametrize(
+    "calculation",
+    ["R1/2", "(R1+R1+R1)/3", "(R1/R1+R1/R1)/4*100", "R1*100", "R1/1000", "(R1/R1)**(1/3)-1", "-R1"],
+)
+def test_ordinary_arithmetic_is_not_a_guess(session, calculation):
+    assert "(cited)" in session.compute(calculation)
+
+
+def test_typed_numbers_are_listed(session):
+    assert "Typed into the calculation: 2" in session.compute("R1/2")
+    with pytest.raises(tm.TallymarkError, match="at least one receipt"):
+        session.compute("4*10+2")
+
+
+def test_the_model_cannot_quote_its_own_reports(tmp_path):
+    with pytest.raises(tm.TallymarkError, match="inside"):
+        Session(tmp_path, tmp_path / "out")
+    with pytest.raises(tm.TallymarkError, match="inside"):
+        Session(tmp_path, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["//host/share/x.txt", r"\\host\share\x.txt", "C:/Windows/win.ini", "C:x", "/etc/hosts"]
+    + ["../a.txt", "a.txt:stream", "a\0.txt"],
+)
+def test_paths_are_refused_before_they_are_looked_up(session, monkeypatch, name):
+    def touched(*_, **__):
+        raise AssertionError("the path was looked up")
+
+    monkeypatch.setattr(Path, "resolve", touched)
+    with pytest.raises(tm.TallymarkError, match="not one of the documents"):
+        session.read(name)
+
+
+RECEIPTS = {
+    "R1": tm.exact(5, "million USD"),
+    "R2": tm.exact(5, "m"),
+    "R3": tm.exact(-12.5, "percent"),
+    "R4": tm.estimated(5, "m", 1),
+}
+
+
+@pytest.mark.parametrize(
+    ("text", "supported"),
+    [
+        ("It costs $5 million [R1]", True),
+        ("$5 million in 2025 [R1]", True),
+        ("5 metres [R2]", True),
+        ("500 cm [R2]", True),
+        ("5 kg [R2]", False),
+        ("It fell 12.5% [R3]", True),
+        ("It rose 12.5% [R3]", False),
+    ],
+)
+def test_numbers_are_compared_with_their_receipts(text, supported):
+    check = check_text(text, RECEIPTS)
+    assert (len(check.supported), len(check.wrong)) == ((1, 0) if supported else (0, 1))
+
+
+def test_a_guess_does_not_count_as_supported():
+    check = check_text("It is 5 m long [R4]", RECEIPTS)
+    assert check.guessed and not check.supported and not check.ok
+    assert "only an estimate" in str(check)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["about five million people", "a third of them", "½ of it", "€12,5 million", "_37%_", "10^6"]
+    + ["850. ", "sales doubled"],
+)
+def test_numbers_in_any_form_are_listed(text):
+    assert check_text(text, RECEIPTS).without_receipt

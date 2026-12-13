@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from tallymark import units
-from tallymark.agent.arithmetic import calculate
+from tallymark.agent.arithmetic import calculate, typed_numbers
 from tallymark.agent.textcheck import TextCheck, check_text
 from tallymark.errors import SourceError, TallymarkError
 from tallymark.record import Json, Rebuilt
@@ -29,6 +29,11 @@ class Session:
         if not self.folder.is_dir():
             raise SourceError(f"there is no folder {self.folder}")
         self.output = None if output is None else Path(output).resolve()
+        if self.output is not None and self.output.is_relative_to(self.folder):
+            raise SourceError(
+                "the output folder can't be inside the documents folder, or the model could quote "
+                "its own reports"
+            )
         self.receipts: dict[str, Value] = {}
         self._documents: dict[Path, Document] = {}
         self._saved: set[Path] = set()
@@ -57,7 +62,11 @@ class Session:
         return path.resolve().is_relative_to(self.folder)
 
     def _open(self, name: str) -> Document:
-        path = (self.folder / name).resolve() if name and "\0" not in name else self.folder
+        # Look at the text first. On Windows even looking up //server/file contacts that server.
+        windows = PureWindowsPath(name)
+        if windows.drive or windows.root or ".." in windows.parts or ":" in name or "\0" in name:
+            raise SourceError(f"{name!r} is not one of the documents")
+        path = (self.folder / name).resolve()
         if not path.is_relative_to(self.folder) or path.suffix.lower() not in TEXT_TYPES:
             raise SourceError(f"{name!r} is not one of the documents")
         if path not in self._documents:
@@ -89,11 +98,13 @@ class Session:
             result = result.to(unit)
         if any(result is value for value in self.receipts.values()) or result.is_leaf:
             raise TallymarkError("that is not a calculation. Use the receipt you already have")
-        typed = [v for v in walk(result) if v.source and v.source.startswith("typed into")]
+        guessed = [v for v in walk(result) if v.source and v.source.startswith("typed into")]
         reply = self._issue(result, name)
-        if typed:
-            listed = ", ".join(sorted({number_text(v).split(" ")[0] for v in typed}))
+        if guessed:
+            listed = ", ".join(sorted({number_text(v).split(" ")[0] for v in guessed}))
             reply += f"\nNote: {listed} had no receipt, so the result counts as estimated"
+        elif typed := typed_numbers(calculation):
+            reply += f"\nTyped into the calculation: {', '.join(typed)}"
         return reply
 
     def explain(self, receipt: str) -> str:
