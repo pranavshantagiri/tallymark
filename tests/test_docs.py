@@ -22,6 +22,23 @@ def test_readme_examples():
     assert result.failed == 0
 
 
+def test_guide_examples():
+    result = doctest.testfile(str(ROOT / "GUIDE.md"), module_relative=False, encoding="utf-8")
+    assert result.attempted >= 20
+    assert result.failed == 0
+
+
+def test_guide_first_script():
+    guide = (ROOT / "GUIDE.md").read_text(encoding="utf-8")
+    script = (
+        guide.split("Make a file called `first.py`:")[1].split("```python\n")[1].split("```")[0]
+    )
+    run = subprocess.run(
+        [sys.executable, "-X", "utf8", "-c", script], capture_output=True, encoding="utf-8"
+    )
+    assert run.stdout == "9.79 ± 0.45 m/s²  [measured]\n", run.stderr
+
+
 def test_the_first_example_is_short_and_right():
     code, output = re.findall(r"```(?:python|text)\n(.*?)```", README, re.S)[:2]
     assert len([line for line in code.splitlines() if line.strip()]) <= 5
