@@ -423,7 +423,7 @@ def leading_unit(text: str) -> pint.Unit | None:
     power = _POWER_WORD.match(text)
     if power:
         base = _named_unit(power[2])
-        return None if base is None else base ** (2 if power[1][0] in "sS" else 3)
+        return None if base is None else units.ureg.Unit(base ** (2 if power[1][0] in "sS" else 3))
     words = _UNIT.match(text)
     if not words:
         return None
