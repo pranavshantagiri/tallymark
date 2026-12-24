@@ -3,13 +3,13 @@
 What has been built, what has been measured, and what is still missing. This file is updated as
 the work goes on. The newest entry in the [log](#log) is at the top.
 
-**Last updated:** 13 December 2026, version 0.3.0 (not released yet)
+**Last updated:** 24 December 2026, version 0.3.0 (not released yet)
 
 ## Where it stands
 
 | | |
 | --- | --- |
-| Version | 0.3.0, on one computer only. Not on GitHub or PyPI yet |
+| Version | 0.3.0, on GitHub since 24 December 2026. Not on PyPI yet |
 | Tests | 527, all passing |
 | Code | about 4,400 lines in `src`, 2,500 lines of tests |
 | Lessons | 4 notebooks, run as tests |
@@ -26,7 +26,7 @@ The full plan has 40 tasks in 7 phases. Each phase ends with a review.
 | 1. Values that remember | Units, uncertainty, basis, history, `explain`, `budget`, notebook display | Done. Checked in JupyterLab, light and dark. Not yet seen in VS Code |
 | 2. Formulas that know their limits | `@tm.model`, limits that stick, three lessons, README | Done. Both outside sources read and confirmed (see the log) |
 | Gate A. Can people use it? | Five people try it without help | **Not done.** Needs real people |
-| 3. First release, 0.1 | Package, clean install, publish | Package builds and installs cleanly. **Not published** |
+| 3. First release, 0.1 | Package, clean install, publish | On GitHub. **Not on PyPI yet** |
 | 4. Reports you can hand over, 0.2 | HTML report, `tallymark verify`, attack tests, report lesson | Done |
 | 5. Numbers from AI agents, 0.3 | MCP server, quote lookup, answer checking, benchmark | Done |
 | 6. One direction chosen by users | pandas columns, Excel import, learned limits or report templates | Waiting for Gate A |
@@ -144,10 +144,17 @@ Nobody but the author has looked at the round 2 fixes yet.
    do checked calculations. Their notes decide what comes next.
 2. Look at the lessons in VS Code. JupyterLab is done.
 3. A third review of the round 2 fixes.
-4. Publish: GitHub repository and PyPI.
+4. Publish on PyPI.
 5. Phase 6, whichever direction the users ask for.
 
 ## Log
+
+### 24 December 2026, on GitHub
+
+- tallymark replaced the older PYRA code in this repository. PYRA was scrapped on 11 December 2026
+  and stays readable on the
+  [`pyra-archive`](https://github.com/pranavshantagiri/tallymark/tree/pyra-archive) branch.
+- All 527 tests passed again on the same Windows laptop before the push.
 
 ### 13 December 2026, lesson sources
 
