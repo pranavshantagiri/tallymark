@@ -1,4 +1,37 @@
-# PYRA: Predictive Hazard & Reliability Atlas
+# PYRA (scrapped)
+
+> **Status: scrapped on 11 December 2026.** Kept public as a record. No more work is planned here.
+> The useful part became [tallymark](https://github.com/pranavshantagiri/tallymark).
+
+## Why PYRA existed
+
+PYRA was built for the NASA Space Apps 2026 challenge on spacecraft fire safety. Fire behaves
+differently without gravity, and there are few experiments to learn from. PYRA was meant to show
+what NASA's microgravity fire data says about a cabin, how close the nearest evidence is, and
+where there is no evidence at all. It was also a way to learn: a Python library with a simple fire
+playground for students.
+
+## Why it was scrapped
+
+- It solved a very narrow problem that few people have.
+- The evidence was never finished: 4 of 23 sources had been filled in, and none had been signed off
+  by a person.
+- It had no real flame solver, only a simple oxygen model. The planned Rust core and the space
+  simulations were never built.
+
+## What carried on
+
+The best idea had nothing to do with fire: a number should keep its unit, its uncertainty and its
+source, and a formula should say when it is used outside its limits. That is what
+[tallymark](https://github.com/pranavshantagiri/tallymark) does.
+
+This branch also holds the hackathon team's app. The
+[team repository](https://github.com/maitriramkumar08-ui/nasa-hackthon-flames-in-freefall-) belongs
+to the team and is separate from this decision.
+
+Everything below describes PYRA as it was. Don't use it for real safety decisions.
+
+---
 
 NASA Space Apps 2026, spacecraft fire safety challenge.
 
