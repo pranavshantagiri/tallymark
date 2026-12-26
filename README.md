@@ -123,6 +123,8 @@ and everything you calculate from it carries the label too.
 tm.report(g, title="Gravity from a pendulum").save("pendulum.html")
 ```
 
+![The report: gravity as 9.79 ± 0.45 m/s², its inputs, and a chart of where the uncertainty comes from](docs/report.webp)
+
 That is one web page with the result, the doubts, the steps and the sources. It works offline.
 Anyone can check it:
 
